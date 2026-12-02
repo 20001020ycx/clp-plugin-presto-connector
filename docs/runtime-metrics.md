@@ -118,6 +118,14 @@ former.
 
 Every value is added to the query's `queryStats.runtimeStats` once per call.
 
+Each `…Nanos` metric below is a timer's wall time. The same name followed by `OnCpu` (e.g.,
+`clpGetSplitsNanosOnCpu`) is the CPU time that the calling thread used during the timer, read from
+the JVM (`ThreadMXBean.getCurrentThreadCpuTime`). Presto measures and names the CPU time of its own
+steps the same way (e.g., `planAndOptimizeTimeNanosOnCpu`).
+
+Wall time minus CPU time is the time the thread was off the CPU: waiting for the metadata database,
+or for a core when the coordinator has used up its CPU quota.
+
 | Metric | Function measured | Meaning |
 |---|---|---|
 | `clpMetadataGetTableHandleNanos` | `ClpMetadata.getTableHandle` | Resolving the table. |

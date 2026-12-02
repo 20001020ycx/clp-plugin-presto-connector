@@ -238,26 +238,20 @@ public class ClpMetadata implements ConnectorMetadata {
     // The caches run these loaders on the thread of the lookup that misses (or that refreshes an
     // entry), so the lookup finds the loader's duration pending and counts a miss.
     private List<ClpColumnHandle> loadColumnHandles(SchemaTableName schemaTableName) {
-        long start = System.nanoTime();
+        ClpRuntimeMetrics.Mark start = ClpRuntimeMetrics.mark();
         try {
             return clpMetadataProvider.listColumnHandles(schemaTableName);
         } finally {
-            ClpRuntimeMetrics.pendingNanos(
-                    COLUMN_HANDLE_CACHE_LOAD_NANOS,
-                    System.nanoTime() - start
-            );
+            ClpRuntimeMetrics.pendingSince(COLUMN_HANDLE_CACHE_LOAD_NANOS, start);
         }
     }
 
     private List<ClpTableHandle> loadTableHandles(String schemaName) {
-        long start = System.nanoTime();
+        ClpRuntimeMetrics.Mark start = ClpRuntimeMetrics.mark();
         try {
             return clpMetadataProvider.listTableHandles(schemaName);
         } finally {
-            ClpRuntimeMetrics.pendingNanos(
-                    TABLE_HANDLE_CACHE_LOAD_NANOS,
-                    System.nanoTime() - start
-            );
+            ClpRuntimeMetrics.pendingSince(TABLE_HANDLE_CACHE_LOAD_NANOS, start);
         }
     }
 
@@ -295,11 +289,11 @@ public class ClpMetadata implements ConnectorMetadata {
             String misses
     ) {
         ClpRuntimeMetrics.clearPending();
-        long start = System.nanoTime();
+        ClpRuntimeMetrics.Mark start = ClpRuntimeMetrics.mark();
         try {
             return cache.getUnchecked(key);
         } finally {
-            ClpRuntimeMetrics.addNanos(session, lookupNanos, System.nanoTime() - start);
+            ClpRuntimeMetrics.addSince(session, lookupNanos, start);
             boolean loaded = ClpRuntimeMetrics.flushPending(session);
             ClpRuntimeMetrics.addCount(session, loaded ? misses : hits, 1);
         }

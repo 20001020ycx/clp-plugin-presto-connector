@@ -11,6 +11,8 @@
  */
 package com.facebook.presto.plugin.clp;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -25,6 +27,11 @@ import com.facebook.presto.spi.ConnectorSession;
  * query's {@code queryStats.runtimeStats}. The names are listed in docs/runtime-metrics.md.
  * Measurement only: nothing in the connector reads these values, and one that cannot be recorded
  * is dropped.
+ * <p>
+ * A timer records two values: its wall time under its name and, under that name followed by
+ * {@code OnCpu}, the CPU time that the calling thread used meanwhile. Presto names the CPU time of
+ * its own timers the same way (e.g., {@code analyzeTimeNanosOnCpu}). A timer starts and ends on one
+ * thread. A JVM that cannot read a thread's CPU time records the wall time only.
  * <p>
  * Code without a session at hand (the loaders of {@link ClpMetadata}'s caches, the split
  * providers) records into a list that belongs to the calling thread, and the caller that has the
@@ -60,6 +67,11 @@ public final class ClpRuntimeMetrics {
     public static final String LIST_SPLITS_QUERY_NANOS = "clpListSplitsQueryNanos";
     public static final String LIST_SPLITS_FETCH_NANOS = "clpListSplitsFetchNanos";
 
+    private static final String ON_CPU_SUFFIX = "OnCpu";
+    private static final long NO_CPU_TIME = -1;
+    private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
+    private static final boolean CPU_CLOCK = THREADS.isCurrentThreadCpuTimeSupported();
+
     private static final ThreadLocal<List<PendingValue>> PENDING = ThreadLocal.withInitial(
             ArrayList::new
     );
@@ -67,20 +79,46 @@ public final class ClpRuntimeMetrics {
     private ClpRuntimeMetrics() {}
 
     /**
-     * Runs {@code body} and adds its wall time to the query's statistics, also when it throws.
+     * Runs {@code body} and adds its wall time and its CPU time to the query's statistics, also
+     * when it throws.
      *
      * @param session the query's session
-     * @param name the metric's name
+     * @param name the timer's name
      * @param body the code to time
      * @param <T> the type of the result
      * @return what {@code body} returns
      */
     public static <T> T time(ConnectorSession session, String name, Supplier<T> body) {
-        long start = System.nanoTime();
+        Mark start = mark();
         try {
             return body.get();
         } finally {
-            addNanos(session, name, System.nanoTime() - start);
+            addSince(session, name, start);
+        }
+    }
+
+    /**
+     * Reads the wall clock and the calling thread's CPU clock, to start a timer on this thread.
+     *
+     * @return the two readings
+     */
+    public static Mark mark() {
+        return new Mark(System.nanoTime(), threadCpuNanos());
+    }
+
+    /**
+     * Ends a timer on the thread that started it, and adds its wall time and its CPU time to the
+     * query's statistics.
+     *
+     * @param session the query's session
+     * @param name the timer's name
+     * @param start where the timer started
+     */
+    public static void addSince(ConnectorSession session, String name, Mark start) {
+        Mark end = mark();
+        addNanos(session, name, end.wallNanos - start.wallNanos);
+        if (hasCpuTime(start, end)) {
+            addNanos(session, name + ON_CPU_SUFFIX, end.cpuNanos - start.cpuNanos);
         }
     }
 
@@ -100,6 +138,23 @@ public final class ClpRuntimeMetrics {
      */
     public static void pendingNanos(String name, long nanos) {
         PENDING.get().add(new PendingValue(name, nanos));
+    }
+
+    /**
+     * Ends a timer on the thread that started it, and records its wall time and its CPU time on
+     * this thread, for the caller that has the session to flush.
+     *
+     * @param name the timer's name
+     * @param start where the timer started
+     * @return where the timer ended, for a timer that starts there
+     */
+    public static Mark pendingSince(String name, Mark start) {
+        Mark end = mark();
+        pendingNanos(name, end.wallNanos - start.wallNanos);
+        if (hasCpuTime(start, end)) {
+            pendingNanos(name + ON_CPU_SUFFIX, end.cpuNanos - start.cpuNanos);
+        }
+        return end;
     }
 
     /**
@@ -125,6 +180,14 @@ public final class ClpRuntimeMetrics {
         return true;
     }
 
+    private static long threadCpuNanos() {
+        return CPU_CLOCK ? THREADS.getCurrentThreadCpuTime() : NO_CPU_TIME;
+    }
+
+    private static boolean hasCpuTime(Mark start, Mark end) {
+        return NO_CPU_TIME != start.cpuNanos && NO_CPU_TIME != end.cpuNanos;
+    }
+
     private static void add(ConnectorSession session, String name, RuntimeUnit unit, long value) {
         if (null == session) { return; }
         try {
@@ -134,6 +197,19 @@ public final class ClpRuntimeMetrics {
             }
         } catch (UnsupportedOperationException e) {
             // A session without runtime statistics: the value is not recorded.
+        }
+    }
+
+    /**
+     * The wall clock and a thread's CPU clock, read together on that thread.
+     */
+    public static final class Mark {
+        private final long wallNanos;
+        private final long cpuNanos;
+
+        private Mark(long wallNanos, long cpuNanos) {
+            this.wallNanos = wallNanos;
+            this.cpuNanos = cpuNanos;
         }
     }
 

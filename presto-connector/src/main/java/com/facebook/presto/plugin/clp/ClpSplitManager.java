@@ -43,7 +43,7 @@ public class ClpSplitManager implements ConnectorSplitManager {
             ConnectorTableLayoutHandle layout,
             SplitSchedulingContext splitSchedulingContext
     ) {
-        long start = System.nanoTime();
+        ClpRuntimeMetrics.Mark start = ClpRuntimeMetrics.mark();
         ClpTableLayoutHandle layoutHandle = (ClpTableLayoutHandle)layout;
         // The split providers have no session; they leave their own timers pending on this thread.
         ClpRuntimeMetrics.clearPending();
@@ -51,12 +51,12 @@ public class ClpSplitManager implements ConnectorSplitManager {
         try {
             splits = clpSplitProvider.listSplits(layoutHandle);
         } finally {
-            ClpRuntimeMetrics.addNanos(session, LIST_SPLITS_NANOS, System.nanoTime() - start);
+            ClpRuntimeMetrics.addSince(session, LIST_SPLITS_NANOS, start);
             ClpRuntimeMetrics.flushPending(session);
         }
         ClpRuntimeMetrics.addCount(session, SPLIT_COUNT, splits.size());
         ConnectorSplitSource splitSource = new FixedSplitSource(splits);
-        ClpRuntimeMetrics.addNanos(session, GET_SPLITS_NANOS, System.nanoTime() - start);
+        ClpRuntimeMetrics.addSince(session, GET_SPLITS_NANOS, start);
         return splitSource;
     }
 }

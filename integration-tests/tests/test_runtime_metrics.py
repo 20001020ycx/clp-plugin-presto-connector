@@ -79,6 +79,7 @@ def test_coordinator_metrics(scan: dict[str, Any]) -> None:
     runtime_stats = scan["queryStats"]["runtimeStats"]
     for name in _COORDINATOR_METRICS:
         assert name in runtime_stats, f"{name} missing from {sorted(runtime_stats)}"
+        assert f"{name}OnCpu" in runtime_stats, f"{name}OnCpu is missing"
     assert int(runtime_stats["clpSplitCount"]["sum"]) == 3
     assert int(runtime_stats["clpListSplitsNanos"]["sum"]) <= int(
         runtime_stats["clpGetSplitsNanos"]["sum"]

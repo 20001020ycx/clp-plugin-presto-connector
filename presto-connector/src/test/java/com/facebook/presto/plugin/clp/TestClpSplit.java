@@ -231,6 +231,7 @@ public class TestClpSplit {
         ) {
             assertEquals(stats.getMetric(name).getCount(), 1, name);
             assertEquals(stats.getMetric(name).getUnit(), RuntimeUnit.NANO, name);
+            assertEquals(stats.getMetric(name + "OnCpu").getCount(), 1, name);
         }
 
         // The MySQL steps lie inside the listing, and the listing inside getSplits.

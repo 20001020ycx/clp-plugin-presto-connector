@@ -86,6 +86,46 @@ public class TestClpRuntimeMetrics {
     }
 
     @Test
+    public void testTimesOnBothClocks() throws InterruptedException {
+        ConnectorSession session = testSessionBuilder().build().toConnectorSession();
+        ClpRuntimeMetrics.Mark start = ClpRuntimeMetrics.mark();
+        Thread.sleep(50);
+        ClpRuntimeMetrics.addSince(session, "clpTestNanos", start);
+
+        // A sleeping thread uses almost no CPU time.
+        RuntimeStats stats = session.getRuntimeStats();
+        long wallNanos = stats.getMetric("clpTestNanos").getSum();
+        long cpuNanos = stats.getMetric("clpTestNanosOnCpu").getSum();
+        assertEquals(stats.getMetric("clpTestNanosOnCpu").getCount(), 1);
+        assertTrue(0 <= cpuNanos && cpuNanos < wallNanos, cpuNanos + " of " + wallNanos);
+    }
+
+    @Test
+    public void testTimesBodiesOnBothClocks() {
+        ConnectorSession session = testSessionBuilder().build().toConnectorSession();
+        assertEquals(ClpRuntimeMetrics.time(session, "clpTestNanos", () -> 3), 3);
+        assertEquals(session.getRuntimeStats().getMetric("clpTestNanos").getCount(), 1);
+        assertEquals(session.getRuntimeStats().getMetric("clpTestNanosOnCpu").getCount(), 1);
+    }
+
+    @Test
+    public void testPendingTimersHaveBothClocks() {
+        ConnectorSession session = testSessionBuilder().build().toConnectorSession();
+        ClpRuntimeMetrics.clearPending();
+        ClpRuntimeMetrics.Mark start = ClpRuntimeMetrics.mark();
+        ClpRuntimeMetrics.Mark first = ClpRuntimeMetrics.pendingSince("clpTestFirstNanos", start);
+        ClpRuntimeMetrics.pendingSince("clpTestSecondNanos", first);
+        assertNull(session.getRuntimeStats().getMetric("clpTestFirstNanos"));
+        assertTrue(ClpRuntimeMetrics.flushPending(session));
+
+        RuntimeStats stats = session.getRuntimeStats();
+        assertEquals(stats.getMetric("clpTestFirstNanos").getCount(), 1);
+        assertEquals(stats.getMetric("clpTestFirstNanosOnCpu").getCount(), 1);
+        assertEquals(stats.getMetric("clpTestSecondNanos").getCount(), 1);
+        assertEquals(stats.getMetric("clpTestSecondNanosOnCpu").getCount(), 1);
+    }
+
+    @Test
     public void testIgnoresMissingSession() {
         ClpRuntimeMetrics.addNanos(null, "clpTestNanos", 1);
         assertEquals(ClpRuntimeMetrics.time(null, "clpTestNanos", () -> 3), 3);

@@ -135,6 +135,12 @@ public class TestClpMetadata {
         assertEquals(stats.getMetric(COLUMN_HANDLE_CACHE_LOOKUP_NANOS).getCount(), 2);
         assertEquals(stats.getMetric(COLUMN_HANDLE_CACHE_LOAD_NANOS).getCount(), 1);
 
+        // Every timer also has its CPU time, the loaders' included.
+        assertEquals(stats.getMetric(METADATA_GET_TABLE_HANDLE_NANOS + "OnCpu").getCount(), 2);
+        assertEquals(stats.getMetric(TABLE_HANDLE_CACHE_LOOKUP_NANOS + "OnCpu").getCount(), 2);
+        assertEquals(stats.getMetric(TABLE_HANDLE_CACHE_LOAD_NANOS + "OnCpu").getCount(), 1);
+        assertEquals(stats.getMetric(COLUMN_HANDLE_CACHE_LOAD_NANOS + "OnCpu").getCount(), 1);
+
         // Each timer lies inside the one around it.
         assertTrue(
                 stats.getMetric(TABLE_HANDLE_CACHE_LOAD_NANOS).getSum() <= stats.getMetric(
