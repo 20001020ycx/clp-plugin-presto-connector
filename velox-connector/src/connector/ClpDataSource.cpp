@@ -147,8 +147,11 @@ void ClpDataSource::finishSplit() {
   }
   if (logSplitStats_) {
     LOG(INFO) << "CLP split stats {\"scan\":\"" << escapeJson(scanLabel_)
-              << "\",\"path\":\"" << escapeJson(splitPath_)
-              << "\",\"metrics\":" << scanStats_->describeSplit() << "}";
+              << "\",\"path\":\"" << escapeJson(splitPath_) << "\","
+              << (nullptr == splitCache_
+                      ? std::string{}
+                      : std::string("\"cache\":\"") + splitCache_ + "\",")
+              << "\"metrics\":" << scanStats_->describeSplit() << "}";
   }
   scanStats_->finishSplit();
 }
@@ -237,7 +240,9 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
   const std::string query = clpSplit->kqlQuery_ && !clpSplit->kqlQuery_->empty()
       ? *clpSplit->kqlQuery_
       : "*";
+  splitCache_ = nullptr;
   if (decodeCache_ && clpSplit->cacheable) {
+    ScanPhaseTimer lookup(scanStats_.get(), ScanPhase::kCacheLookup);
     const bool local = storageType_ == ClpConfig::StorageType::kFs;
     auto identity = local ? decodeCacheFileIdentity(splitPath) : std::string{};
     if (!local || !identity.empty()) {
@@ -252,9 +257,11 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
       if (cachedSplit_) {
         pendingCacheKey_.clear();
         ++cacheHits_;
+        splitCache_ = "hit";
         return;
       }
       ++cacheMisses_;
+      splitCache_ = "miss";
     }
   }
 
@@ -279,6 +286,7 @@ std::optional<RowVectorPtr> ClpDataSource::next(
   {
     ScanPhaseTimer timer(scanStats_.get(), ScanPhase::kNext);
     if (cachedSplit_) {
+      ScanPhaseTimer replay(scanStats_.get(), ScanPhase::kCacheReplay);
       result = cachedSplit_->next(pool_, outputType_, size);
       if (result) {
         completedRows_ += result->size();
@@ -288,6 +296,7 @@ std::optional<RowVectorPtr> ClpDataSource::next(
       // that admission reflects the splits in flight rather than every split
       // the operator created up front.
       if (!pendingCacheKey_.empty()) {
+        ScanPhaseTimer capture(scanStats_.get(), ScanPhase::kCacheCapture);
         cacheBuilder_ =
             decodeCache_->startCapture(std::exchange(pendingCacheKey_, {}));
       }
@@ -298,13 +307,24 @@ std::optional<RowVectorPtr> ClpDataSource::next(
         completedRows_ += rowsScanned;
         result = std::dynamic_pointer_cast<RowVector>(
             cursor_->createVector(pool_, outputType_, rowsFiltered));
-        if (cacheBuilder_ && !cacheBuilder_->append(result)) {
-          ++cacheAborts_;
-          cacheBuilder_.reset();
+        if (cacheBuilder_) {
+          {
+            // The capture loads every column now; without it, the operators
+            // above would load them lazily (see `clpCacheMaterialize…`).
+            ScanPhaseTimer materialize(
+                scanStats_.get(), ScanPhase::kCacheMaterialize);
+            result->loadedVector();
+          }
+          ScanPhaseTimer capture(scanStats_.get(), ScanPhase::kCacheCapture);
+          if (!cacheBuilder_->append(result)) {
+            ++cacheAborts_;
+            cacheBuilder_.reset();
+          }
         }
       } else if (cacheBuilder_) {
         // Publish while the cursor still exists: only it knows whether the
         // whole split was read.
+        ScanPhaseTimer capture(scanStats_.get(), ScanPhase::kCacheCapture);
         if (cursor_->finishedSplit()) {
           cacheInserts_ += cacheBuilder_->publish();
         } else {

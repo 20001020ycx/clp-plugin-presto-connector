@@ -55,6 +55,10 @@ enum class ScanPhase : uint8_t {
   kCreateVector,
   kLazyLoadJson,
   kLazyLoadColumn,
+  kCacheLookup,
+  kCacheReplay,
+  kCacheMaterialize,
+  kCacheCapture,
   kNumPhases
 };
 

@@ -68,8 +68,15 @@ def _sum(scans: list[dict[str, Any]], name: str) -> int:
 
 @pytest.fixture(scope="module", params=["clp", "clp_s3"])
 def scan(request: pytest.FixtureRequest, client: PrestoClient) -> dict[str, Any]:
-    """Reads the whole multi-archive table once per storage backend, keeping the query info."""
-    rows, query_info = client.run_with_query_info(f"SELECT * FROM {request.param}.default.{_TABLE}")
+    """
+    Reads the whole multi-archive table once per storage backend, keeping the query info.
+
+    The scan bypasses the decode cache, so that every split is read from its archive.
+    """
+    rows, query_info = client.run_with_query_info(
+        f"SELECT * FROM {request.param}.default.{_TABLE}",
+        {f"{request.param}.decode_cache_enabled": "false"},
+    )
     assert len(rows) == 24
     return query_info
 
@@ -131,3 +138,37 @@ def test_storage_bytes_match_the_archives(scan: dict[str, Any], fixture_dir: Pat
     consumed = _sum(scans, "clpStorageBytesConsumed")
     assert consumed == archive_bytes
     assert sum(int(s["rawInputDataSizeInBytes"]) for s in scans) == consumed
+
+
+def _has_metric(scans: list[dict[str, Any]], name: str) -> bool:
+    return any(
+        key == name or key.endswith(f".{name}")
+        for scan in scans
+        for key in scan.get("runtimeStats", {})
+    )
+
+
+def test_decode_cache_capture_and_replay_are_timed(client: PrestoClient) -> None:
+    """A captured scan times its capture; replaying it times the replay and reads no archive."""
+    sql = f"SELECT * FROM clp.default.{_TABLE}"
+    rows, query_info = client.run_with_query_info(sql, {"clp.decode_cache_clear": "true"})
+    assert len(rows) == 24
+    capture = _table_scans(query_info)
+    assert _sum(capture, "clp.decodeCache.misses") == 3
+    assert _sum(capture, "clp.decodeCache.inserts") == 3
+    assert _worker_metric(capture, "clpCacheLookupWallNanos")["count"] == 3
+    assert _sum(capture, "clpCacheCaptureCalls") > 0
+    assert _sum(capture, "clpCacheMaterializeCalls") > 0
+    assert _sum(capture, "clpStorageReadersOpened") == 3
+    assert not _has_metric(capture, "clpCacheReplayWallNanos")
+
+    rows, query_info = client.run_with_query_info(sql)
+    assert len(rows) == 24
+    replay = _table_scans(query_info)
+    assert _sum(replay, "clp.decodeCache.hits") == 3
+    assert _sum(replay, "clpSplits") == 3
+    assert _sum(replay, "clpCacheReplayCalls") > 0
+    assert _sum(replay, "clpCacheReplayWallNanos") <= _sum(replay, "clpNextWallNanos")
+    assert _sum(replay, "clpStorageReadersOpened") == 0
+    for absent in ("clpLoadSplitWallNanos", "clpCloseArchiveWallNanos", "clpCacheCaptureCalls"):
+        assert not _has_metric(replay, absent), absent

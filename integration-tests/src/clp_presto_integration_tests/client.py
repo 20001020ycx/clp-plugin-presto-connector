@@ -36,14 +36,8 @@ class PrestoClient:
         self, sql: str, session_properties: dict[str, str] | None = None
     ) -> tuple[list[list[Any]], dict[str, int]]:
         """Runs a statement and returns its rows and summed operator runtime metrics."""
-        rows, query_id = self._run_statement(sql, session_properties)
-        response = requests.get(
-            f"http://{self._host}:{self._port}/v1/query/{query_id}",
-            headers={"X-Presto-User": self._user},
-            timeout=_CLUSTER_REQUEST_TIMEOUT_SECONDS,
-        )
-        response.raise_for_status()
-        stats = response.json()["queryStats"]["runtimeStats"]
+        rows, query_info = self.run_with_query_info(sql, session_properties)
+        stats = query_info["queryStats"]["runtimeStats"]
         return rows, {name: int(metric["sum"]) for name, metric in stats.items()}
 
     def _run_statement(
@@ -54,13 +48,11 @@ class PrestoClient:
             cursor.execute(sql)
             return [list(row) for row in cursor.fetchall()], str(cursor.stats["queryId"])
 
-    def run_with_query_info(self, sql: str) -> tuple[list[list[Any]], dict[str, Any]]:
+    def run_with_query_info(
+        self, sql: str, session_properties: dict[str, str] | None = None
+    ) -> tuple[list[list[Any]], dict[str, Any]]:
         """Runs `sql` and returns its rows along with the query's final query info."""
-        with self._connect() as connection:
-            cursor = connection.cursor()
-            cursor.execute(sql)
-            rows = [list(row) for row in cursor.fetchall()]
-            query_id = cursor.stats["queryId"]
+        rows, query_id = self._run_statement(sql, session_properties)
         return rows, self.query_info(query_id)
 
     def query_info(self, query_id: str) -> dict[str, Any]:

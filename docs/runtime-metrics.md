@@ -78,6 +78,22 @@ phases:
 The phases inside `clpNext…` and `clpLoadSplit…` cover archive splits. An IR split reports only the
 outer phases.
 
+**Decode cache** (see `velox-connector/README.md`), when the catalog enables it and the session
+doesn't bypass it. A split found in the cache has no cursor: its `clpNext…` is only
+`clpCacheReplay…`, and it reports no `clpCloseArchive…`, storage, or archive phases. It still counts
+in `clpSplits`.
+
+| Metrics | Function measured | Meaning |
+|---|---|---|
+| `clpCacheLookupWallNanos`, `clpCacheLookupCpuNanos` | `ClpDecodeCache::find`, inside `clpAddSplit…` | Building the split's cache key and reading its entry from disk, if there is one. |
+| `clpCacheReplayWallNanos`, `clpCacheReplayCpuNanos`, `clpCacheReplayCalls` | `CachedSplit::next`, inside `clpNext…` | Decompressing and deserializing the cached pages of a split found in the cache. |
+| `clpCacheMaterializeWallNanos`, `clpCacheMaterializeCpuNanos`, `clpCacheMaterializeCalls` | `RowVector::loadedVector`, inside `clpNext…` | Loading every column of a batch so that it can be captured. Without the capture, the operators above would load the columns they read lazily. The lazy loads that this runs are also counted in `clpLazyLoad…`, so subtract this phase from those to get the lazy loads outside `clpNext…`. |
+| `clpCacheCaptureWallNanos`, `clpCacheCaptureCpuNanos`, `clpCacheCaptureCalls` | `ClpDecodeCache::startCapture`, `CachedSplitBuilder::append`, `CachedSplitBuilder::publish`, inside `clpNext…` | Serializing and compressing a missed split's batches, and writing the entry once the split is finished. A capture stops at the first batch that would make the entry exceed `clp.decode-cache-entry-bytes`. |
+
+The cache's own counters are summed over the scan's splits: `clp.decodeCache.hits` and
+`clp.decodeCache.misses` (splits found or not found), `clp.decodeCache.inserts` (entries written),
+and `clp.decodeCache.abortedCaptures` (captures dropped, mostly because the entry grew too large).
+
 ## Worker: counters
 
 | Metric | Meaning |

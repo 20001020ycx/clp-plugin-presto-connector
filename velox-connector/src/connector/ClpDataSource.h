@@ -105,6 +105,9 @@ class ClpDataSource : public DataSource {
   bool logSplitStats_{false};
   std::string scanLabel_;
   std::string splitPath_;
+  /// "hit" or "miss" for a split the decode cache looked up, for the per-split
+  /// log; null otherwise.
+  const char* splitCache_{nullptr};
 
   std::shared_ptr<ClpDecodeCache> decodeCache_;
 

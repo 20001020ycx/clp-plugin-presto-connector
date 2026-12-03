@@ -64,6 +64,10 @@ constexpr std::array<PhaseInfo, ClpScanStats::kNumPhases> kPhases{{
     {"CreateVector", Level::kInner, false, true},
     {"LazyLoadJson", Level::kDetached, false, true},
     {"LazyLoadColumn", Level::kDetached, false, true},
+    {"CacheLookup", Level::kInner, false, false},
+    {"CacheReplay", Level::kInner, false, true},
+    {"CacheMaterialize", Level::kInner, false, true},
+    {"CacheCapture", Level::kInner, false, true},
 }};
 
 struct NamedValue {
