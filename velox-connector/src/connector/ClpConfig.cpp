@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+#include <algorithm>
+
 #include <boost/algorithm/string.hpp>
 
 #include "connector/ClpConfig.h"
@@ -59,6 +61,26 @@ ClpConfig::ClpConfig(std::shared_ptr<const config::ConfigBase> config) {
       stringToStorageType(config_->get<std::string>(kStorageType, "FS"));
   logSplitStats_ = config_->get<bool>(kLogSplitStats, false);
 
+  decodeCache_.enabled =
+      config_->get<bool>(kDecodeCacheEnabled, storageType_ == StorageType::kFs);
+  decodeCache_.managementEnabled =
+      config_->get<bool>(kDecodeCacheManagementEnabled, false);
+  decodeCache_.directory = config_->get<std::string>(kDecodeCacheDir, "");
+  decodeCache_.capacityBytes =
+      config_->get<uint64_t>(kDecodeCache, decodeCache_.capacityBytes);
+  decodeCache_.entryBytes =
+      config_->get<uint64_t>(kDecodeCacheEntryBytes, decodeCache_.entryBytes);
+  decodeCache_.maxEntries =
+      config_->get<uint64_t>(kDecodeCacheMaxEntries, decodeCache_.maxEntries);
+  const uint64_t captures = config_->get<uint64_t>(
+      kDecodeCacheConcurrentCaptures, decodeCache_.maxConcurrentCaptures);
+  decodeCache_.maxConcurrentCaptures =
+      static_cast<uint32_t>(std::clamp<uint64_t>(captures, 1, 64));
+  if (0 == decodeCache_.entryBytes || 0 == decodeCache_.capacityBytes ||
+      0 == decodeCache_.maxEntries) {
+    decodeCache_.enabled = false;
+  }
+
   if (StorageType::kS3 == storageType_) {
     // The provider authenticates this catalog's S3 requests with its own
     // credentials, without exporting them to the process's environment.
@@ -86,6 +108,10 @@ ClpConfig::StorageType ClpConfig::storageType() const {
 
 bool ClpConfig::logSplitStats() const {
   return logSplitStats_;
+}
+
+const ClpConfig::DecodeCacheOptions& ClpConfig::decodeCache() const {
+  return decodeCache_;
 }
 
 } // namespace facebook::velox::connector::clp

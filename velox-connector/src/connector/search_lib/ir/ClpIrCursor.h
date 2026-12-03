@@ -42,6 +42,10 @@ class ClpIrCursor final : public BaseClpCursor {
 
   uint64_t fetchNext(uint64_t numRows) override;
 
+  bool finishedSplit() const override {
+    return irDeserializer_ && irDeserializer_->is_stream_completed();
+  }
+
   size_t getNumFilteredRows() const override;
 
   VectorPtr createVector(

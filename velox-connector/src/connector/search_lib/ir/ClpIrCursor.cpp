@@ -56,7 +56,7 @@ uint64_t ClpIrCursor::fetchNext(uint64_t numRows) {
 }
 
 size_t ClpIrCursor::getNumFilteredRows() const {
-  return filteredLogEvents_->size();
+  return filteredLogEvents_ ? filteredLogEvents_->size() : 0;
 }
 
 VectorPtr ClpIrCursor::createVector(
@@ -178,8 +178,7 @@ ClpIrCursor::splitFieldsToNamesAndTypes() {
 ystdlib::error_handling::Result<void> ClpIrCursor::deserialize(
     uint64_t numRows) {
   filteredLogEvents_->clear();
-  uint64_t cnt{0};
-  while (cnt < numRows) {
+  while (filteredLogEvents_->size() < numRows) {
     auto deserializeResult =
         irDeserializer_->deserialize_next_ir_unit(*irReaderZstdWrapper_);
     if (deserializeResult.has_error()) {
@@ -189,10 +188,6 @@ ystdlib::error_handling::Result<void> ClpIrCursor::deserialize(
         break;
       }
       return error;
-    }
-    if (::clp::ffi::ir_stream::IrUnitType::LogEvent ==
-        deserializeResult.value()) {
-      ++cnt;
     }
   }
   return ystdlib::error_handling::success();

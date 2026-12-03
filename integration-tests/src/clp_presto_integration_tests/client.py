@@ -22,12 +22,37 @@ class PrestoClient:
         self._port = port
         self._user = user
 
-    def run(self, sql: str) -> list[list[Any]]:
-        """Runs `sql` and returns its rows, in whatever order the workers produce them."""
-        with self._connect() as connection:
+    def run(self, sql: str, session_properties: dict[str, str] | None = None) -> list[list[Any]]:
+        """
+        Runs `sql` and returns its rows, in whatever order the workers produce them.
+
+        `session_properties` are catalog-qualified, e.g. `{"clp.decode_cache_clear": "true"}`, and
+        apply only to this statement's session.
+        """
+        rows, _ = self._run_statement(sql, session_properties)
+        return rows
+
+    def run_with_metrics(
+        self, sql: str, session_properties: dict[str, str] | None = None
+    ) -> tuple[list[list[Any]], dict[str, int]]:
+        """Runs a statement and returns its rows and summed operator runtime metrics."""
+        rows, query_id = self._run_statement(sql, session_properties)
+        response = requests.get(
+            f"http://{self._host}:{self._port}/v1/query/{query_id}",
+            headers={"X-Presto-User": self._user},
+            timeout=_CLUSTER_REQUEST_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        stats = response.json()["queryStats"]["runtimeStats"]
+        return rows, {name: int(metric["sum"]) for name, metric in stats.items()}
+
+    def _run_statement(
+        self, sql: str, session_properties: dict[str, str] | None
+    ) -> tuple[list[list[Any]], str]:
+        with self._connect(session_properties) as connection:
             cursor = connection.cursor()
             cursor.execute(sql)
-            return [list(row) for row in cursor.fetchall()]
+            return [list(row) for row in cursor.fetchall()], str(cursor.stats["queryId"])
 
     def run_with_query_info(self, sql: str) -> tuple[list[list[Any]], dict[str, Any]]:
         """Runs `sql` and returns its rows along with the query's final query info."""
@@ -87,11 +112,14 @@ class PrestoClient:
         except (requests.RequestException, ValueError):
             return False
 
-    def _connect(self) -> prestodb.dbapi.Connection:
+    def _connect(
+        self, session_properties: dict[str, str] | None = None
+    ) -> prestodb.dbapi.Connection:
         return prestodb.dbapi.Connection(
             host=self._host,
             port=self._port,
             user=self._user,
             catalog="clp",
             schema="default",
+            session_properties=session_properties,
         )

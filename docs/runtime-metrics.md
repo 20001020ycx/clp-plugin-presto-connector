@@ -36,7 +36,7 @@ the data source. Their sum is the TableScan's time in the connector:
 |---|---|---|
 | `clpAddSplitWallNanos`, `clpAddSplitCpuNanos` | `ClpDataSource::addSplit` | Creating the split's cursor, signing its URL, and preparing the query (includes `clpParseQuery…`). |
 | `clpNextWallNanos`, `clpNextCpuNanos`, `clpNextStorageWaitNanos`, `clpNextCalls` | `ClpDataSource::next` | Every call that produces a batch, the split's loading included. Excludes closing the archive. |
-| `clpCloseArchiveWallNanos`, `clpCloseArchiveCpuNanos` | `ClpDataSource::closeCursor` | Destroying the split's cursor when its last batch is done, which closes the archive and its reader. For an archive in object storage that aborts the rest of the download and waits for the download thread to stop (see `clpStorageCloseNanos`). |
+| `clpCloseArchiveWallNanos`, `clpCloseArchiveCpuNanos` | `ClpDataSource::finishSplit` | Destroying the split's cursor when its last batch is done, which closes the archive and its reader. For an archive in object storage that aborts the rest of the download and waits for the download thread to stop (see `clpStorageCloseNanos`). |
 
 **Inside `clpAddSplit…`:**
 

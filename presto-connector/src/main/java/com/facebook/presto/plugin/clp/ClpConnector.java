@@ -11,8 +11,11 @@
  */
 package com.facebook.presto.plugin.clp;
 
+import static com.facebook.presto.spi.session.PropertyMetadata.booleanProperty;
+import static com.facebook.presto.spi.session.PropertyMetadata.longProperty;
 import static java.util.Objects.requireNonNull;
 
+import java.util.List;
 import javax.inject.Inject;
 
 import com.facebook.airlift.bootstrap.LifeCycleManager;
@@ -27,6 +30,7 @@ import com.facebook.presto.spi.connector.ConnectorSplitManager;
 import com.facebook.presto.spi.connector.ConnectorTransactionHandle;
 import com.facebook.presto.spi.function.FunctionMetadataManager;
 import com.facebook.presto.spi.function.StandardFunctionResolution;
+import com.facebook.presto.spi.session.PropertyMetadata;
 import com.facebook.presto.spi.transaction.IsolationLevel;
 
 import com.facebook.presto.plugin.clp.codec.ClpConnectorCodecProvider;
@@ -67,6 +71,39 @@ public class ClpConnector implements Connector {
                 "splitFilterProvider is null"
         );
         this.typeManager = requireNonNull(typeManager, "typeManager is null");
+    }
+
+    @Override
+    public List<PropertyMetadata<?>> getSessionProperties() {
+        return List.of(
+                longProperty(
+                        "decode_cache_bytes",
+                        "Set this catalog's cache budget on participating workers, up to the configured maximum."
+                                + " Requires cache management. Zero keeps the current budget",
+                        0L,
+                        false
+                ),
+                booleanProperty(
+                        "decode_cache_clear",
+                        "Clear this catalog's cache on participating workers before each statement scans."
+                                + " Requires cache management",
+                        false,
+                        false
+                ),
+                booleanProperty(
+                        "decode_cache_enabled",
+                        "Read and populate the decoded-row cache for this session's statements",
+                        true,
+                        false
+                ),
+                booleanProperty(
+                        "decode_cache_stats",
+                        "Log this catalog's cache counters once per statement on participating workers."
+                                + " Requires cache management",
+                        false,
+                        false
+                )
+        );
     }
 
     @Override

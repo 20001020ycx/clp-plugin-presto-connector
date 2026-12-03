@@ -1,0 +1,145 @@
+"""Verify decoded split capture, replay and session controls on a native worker."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+from prestodb.exceptions import PrestoQueryError
+
+if TYPE_CHECKING:
+    from clp_presto_integration_tests.client import PrestoClient
+
+
+def cache_metric(metrics: dict[str, int], name: str) -> int:
+    """Sum the metric across table scans."""
+    return sum(value for key, value in metrics.items() if key.endswith(f"clp.decodeCache.{name}"))
+
+
+@pytest.mark.parametrize("catalog", ["clp", "clp_s3"])
+@pytest.mark.parametrize("table", ["nested_events", "nested_events_ir"])
+def test_cached_pages_with_smaller_scan_batches(
+    client: PrestoClient, catalog: str, table: str
+) -> None:
+    """Both readers replay compressed pages containing nested rows, arrays and nulls."""
+    sql = f"SELECT * FROM {catalog}.default.{table}"
+    bypass = {f"{catalog}.decode_cache_enabled": "false"}
+    expected = sorted(str(row) for row in client.run(sql, bypass))
+    assert len(expected) > 3
+
+    capture = {
+        "preferred_output_batch_rows": "3",
+        "max_output_batch_rows": "3",
+    }
+    if catalog == "clp":
+        capture["clp.decode_cache_clear"] = "true"
+    rows, metrics = client.run_with_metrics(sql, capture)
+    assert sorted(str(row) for row in rows) == expected
+    if catalog == "clp":
+        assert cache_metric(metrics, "inserts") == 1
+    else:
+        assert cache_metric(metrics, "inserts") + cache_metric(metrics, "hits") == 1
+
+    rows, metrics = client.run_with_metrics(
+        sql, {"preferred_output_batch_rows": "1", "max_output_batch_rows": "1"}
+    )
+    assert sorted(str(row) for row in rows) == expected
+    assert cache_metric(metrics, "hits") == 1
+
+
+@pytest.mark.parametrize("table", ["http_logs", "http_logs_ir"])
+def test_filtered_cache_controls(client: PrestoClient, table: str) -> None:
+    """Selective scans survive empty input batches and bypassing avoids reads and writes."""
+    sql = (
+        f"SELECT requestId, userId FROM clp.default.{table} WHERE method = 'POST' AND status = 200"
+    )
+    controls = {"clp.decode_cache_clear": "true", "clp.decode_cache_enabled": "false"}
+    expected, metrics = client.run_with_metrics(sql, controls)
+    assert expected == [["req-106", None]]
+    assert cache_metric(metrics, "inserts") == 0
+    assert cache_metric(metrics, "hits") == 0
+
+    rows, metrics = client.run_with_metrics(
+        sql, {"preferred_output_batch_rows": "1", "max_output_batch_rows": "1"}
+    )
+    assert rows == expected
+    assert cache_metric(metrics, "misses") == 1
+    assert cache_metric(metrics, "inserts") == 1
+
+    rows, metrics = client.run_with_metrics(sql, {"clp.decode_cache_stats": "true"})
+    assert rows == expected
+    assert cache_metric(metrics, "hits") == 1
+
+
+def test_capacity_change_evicts_and_limits_capture(client: PrestoClient) -> None:
+    """Shrinking below the entry size evicts the hit and prevents a replacement."""
+    sql = "SELECT * FROM clp.default.http_logs"
+    expected, metrics = client.run_with_metrics(sql, {"clp.decode_cache_clear": "true"})
+    assert cache_metric(metrics, "inserts") == 1
+    try:
+        for session in ({"clp.decode_cache_bytes": "128"}, {}):
+            rows, metrics = client.run_with_metrics(sql, session)
+            assert sorted(map(str, rows)) == sorted(map(str, expected))
+            assert cache_metric(metrics, "hits") == 0
+            assert cache_metric(metrics, "inserts") == 0
+    finally:
+        # Restore the integration worker's default directory budget.
+        client.run(sql, {"clp.decode_cache_bytes": str(512 << 20)})
+
+
+@pytest.mark.parametrize("table", ["http_logs", "http_logs_ir"])
+def test_replay_empty_split(client: PrestoClient, table: str) -> None:
+    """An exhausted split can cache a zero-row result."""
+    sql = f"SELECT requestId FROM clp.default.{table} WHERE status = 999"
+    rows, metrics = client.run_with_metrics(sql, {"clp.decode_cache_clear": "true"})
+    assert rows == []
+    assert cache_metric(metrics, "inserts") == 1
+    rows, metrics = client.run_with_metrics(sql)
+    assert rows == []
+    assert cache_metric(metrics, "hits") == 1
+
+
+@pytest.mark.parametrize(
+    "control", ["decode_cache_clear", "decode_cache_bytes", "decode_cache_stats"]
+)
+def test_management_requires_opt_in(client: PrestoClient, control: str) -> None:
+    """The immutable S3 catalog permits caching and has management disabled."""
+    with pytest.raises(PrestoQueryError, match="management is disabled"):
+        client.run(
+            "SELECT status FROM clp_s3.default.http_logs",
+            {f"clp_s3.{control}": "128" if control == "decode_cache_bytes" else "true"},
+        )
+
+
+def test_management_is_catalog_local(client: PrestoClient) -> None:
+    """A clear and resize on the filesystem catalog leave the S3 entry available."""
+    sql = "SELECT requestId FROM clp_s3.default.http_logs"
+    expected = sorted(client.run(sql))
+    local_sql = "SELECT status FROM clp.default.http_logs"
+    with pytest.raises(PrestoQueryError, match="decode_cache_bytes must be between"):
+        client.run(local_sql, {"clp.decode_cache_bytes": str((512 << 20) + 1)})
+    try:
+        client.run(local_sql, {"clp.decode_cache_clear": "true", "clp.decode_cache_bytes": "128"})
+        rows, metrics = client.run_with_metrics(sql)
+        assert sorted(rows) == expected
+        assert cache_metric(metrics, "hits") == 1
+    finally:
+        client.run(local_sql, {"clp.decode_cache_bytes": str(512 << 20)})
+
+
+def test_evicts_a_batch_at_the_entry_limit(client: PrestoClient) -> None:
+    """The thirteenth distinct split key frees two slots in the twelve-entry test cache."""
+
+    def sql(status: int) -> str:
+        return f"SELECT requestId FROM clp.default.http_logs WHERE status = {status}"
+
+    for index in range(13):
+        _, metrics = client.run_with_metrics(
+            sql(600 + index), {"clp.decode_cache_clear": "true"} if index == 0 else {}
+        )
+        assert cache_metric(metrics, "inserts") == 1
+    # The second-oldest key would still hit if eviction only freed one slot.
+    _, metrics = client.run_with_metrics(sql(601))
+    assert cache_metric(metrics, "misses") == 1
+    _, metrics = client.run_with_metrics(sql(602))
+    assert cache_metric(metrics, "hits") == 1
