@@ -45,6 +45,13 @@ class ClpArchiveCursor final : public BaseClpCursor {
 
   uint64_t fetchNext(uint64_t numRows) override;
 
+  bool finishedSplit() const override {
+    // Metadata can prove there are no matches before opening packed streams.
+    return errorCode_ == ErrorCode::SchemaNotFound ||
+        errorCode_ == ErrorCode::InvalidTimestampRange ||
+        (currentSplitLoaded_ && currentSchemaIndex_ == matchedSchemas_.size());
+  }
+
   size_t getNumFilteredRows() const override;
 
   VectorPtr createVector(

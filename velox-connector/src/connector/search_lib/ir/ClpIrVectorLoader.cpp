@@ -135,7 +135,6 @@ void ClpIrVectorLoader::loadInternal(
           jsonString = std::move(decodeResult.value());
         }
 
-        size_t numElements{0ULL};
         auto elements = arrayVector->elements()->asFlatVector<StringView>();
         auto obj = arrayParser_.iterate(jsonString);
         std::vector<std::string_view> rawElements;
@@ -143,11 +142,13 @@ void ClpIrVectorLoader::loadInternal(
           auto raw_element = simdjson::to_json_string(arrayElement).value();
           rawElements.emplace_back(raw_element);
         }
-        elements->resize(rawElements.size());
+        const auto offset = elements->size();
+        elements->resize(folly::to<vector_size_t>(offset + rawElements.size()));
+        auto elementIndex = offset;
         for (auto& raw_element : rawElements) {
-          elements->set(numElements++, StringView(raw_element));
+          elements->set(elementIndex++, StringView(raw_element));
         }
-        arrayVector->setOffsetAndSize(vectorIndex, 0ULL, numElements);
+        arrayVector->setOffsetAndSize(vectorIndex, offset, rawElements.size());
         arrayVector->setNull(vectorIndex, false);
         break;
       }

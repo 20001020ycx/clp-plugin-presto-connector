@@ -92,6 +92,9 @@ class BaseClpCursor {
   /// @return The number of rows scanned.
   virtual uint64_t fetchNext(uint64_t numRows) = 0;
 
+  /// Whether the cursor exhausted or conclusively ruled out this split.
+  virtual bool finishedSplit() const = 0;
+
   /// Gets the count of rows that satisfy the query (used to size the result
   /// vector).
   ///

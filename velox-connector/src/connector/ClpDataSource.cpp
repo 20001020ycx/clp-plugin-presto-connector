@@ -15,10 +15,13 @@
  */
 
 #include <optional>
+#include <utility>
 
 #include "connector/ClpColumnHandle.h"
 #include "connector/ClpConnectorSplit.h"
 #include "connector/ClpDataSource.h"
+#include "connector/ClpDecodeCache.h"
+#include "connector/ClpDecodeCacheKey.h"
 #include "connector/ClpTableHandle.h"
 #include "connector/search_lib/ClpS3AuthProviderBase.h"
 #include "connector/search_lib/archive/ClpArchiveCursor.h"
@@ -32,8 +35,9 @@ ClpDataSource::ClpDataSource(
     const ConnectorTableHandlePtr& tableHandle,
     const connector::ColumnHandleMap& columnHandles,
     velox::memory::MemoryPool* pool,
-    std::shared_ptr<const ClpConfig>& clpConfig)
-    : pool_(pool), outputType_(outputType) {
+    std::shared_ptr<const ClpConfig>& clpConfig,
+    std::shared_ptr<ClpDecodeCache> decodeCache)
+    : pool_(pool), outputType_(outputType), decodeCache_(std::move(decodeCache)) {
   auto clpTableHandle =
       std::dynamic_pointer_cast<const ClpTableHandle>(tableHandle);
   storageType_ = clpConfig->storageType();
@@ -99,8 +103,39 @@ void ClpDataSource::addFieldsRecursively(
   }
 }
 
+ClpDataSource::~ClpDataSource() = default;
+
+std::unordered_map<std::string, RuntimeMetric>
+ClpDataSource::getRuntimeStats() {
+  if (!decodeCache_) {
+    return {};
+  }
+  return {
+      {"clp.decodeCache.hits", RuntimeMetric(cacheHits_)},
+      {"clp.decodeCache.misses", RuntimeMetric(cacheMisses_)},
+      {"clp.decodeCache.inserts", RuntimeMetric(cacheInserts_)},
+      {"clp.decodeCache.abortedCaptures", RuntimeMetric(cacheAborts_)}};
+}
+
+std::string ClpDataSource::cacheProjection() const {
+  std::string projection;
+  for (const auto& field : fields_) {
+    appendDecodeCacheKeyValue(
+        projection, std::to_string(static_cast<int>(field.type)));
+    appendDecodeCacheKeyValue(projection, field.name);
+  }
+  appendDecodeCacheKeyValue(projection, outputType_->toString());
+  return projection;
+}
+
 void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
   auto clpSplit = std::dynamic_pointer_cast<ClpConnectorSplit>(split);
+
+  cacheAborts_ += static_cast<bool>(cacheBuilder_);
+  cacheBuilder_.reset();
+  cursor_.reset();
+  cachedSplit_.reset();
+  pendingCacheKey_.clear();
 
   std::string splitPath = clpSplit->path_;
   clp_s::InputSource inputSource;
@@ -111,6 +146,30 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
     splitPath = s3AuthProvider_->constructS3Url(clpSplit->path_);
   } else {
     VELOX_UNREACHABLE();
+  }
+
+  const std::string query = clpSplit->kqlQuery_ && !clpSplit->kqlQuery_->empty()
+      ? *clpSplit->kqlQuery_
+      : "*";
+  if (decodeCache_ && clpSplit->cacheable) {
+    const bool local = storageType_ == ClpConfig::StorageType::kFs;
+    auto identity = local ? decodeCacheFileIdentity(splitPath) : std::string{};
+    if (!local || !identity.empty()) {
+      pendingCacheKey_ = buildDecodeCacheKey({
+          .catalog = clpSplit->connectorId,
+          .splitKind = std::to_string(static_cast<int>(clpSplit->type_)),
+          .path = splitPath,
+          .fileIdentity = std::move(identity),
+          .query = query,
+          .projection = cacheProjection()});
+      cachedSplit_ = decodeCache_->find(pendingCacheKey_);
+      if (cachedSplit_) {
+        pendingCacheKey_.clear();
+        ++cacheHits_;
+        return;
+      }
+      ++cacheMisses_;
+    }
   }
 
   if (ClpConnectorSplit::SplitType::kArchive == clpSplit->type_) {
@@ -124,25 +183,49 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
         "Unsupported split type: {}", static_cast<int>(clpSplit->type_));
   }
 
-  auto pushDownQuery = clpSplit->kqlQuery_;
-  if (pushDownQuery && !pushDownQuery->empty()) {
-    cursor_->executeQuery(*pushDownQuery, fields_);
-  } else {
-    cursor_->executeQuery("*", fields_);
-  }
+  cursor_->executeQuery(query, fields_);
 }
 
 std::optional<RowVectorPtr> ClpDataSource::next(
     uint64_t size,
     ContinueFuture& future) {
+  if (cachedSplit_) {
+    auto rows = cachedSplit_->next(pool_, outputType_, size);
+    if (rows) {
+      completedRows_ += rows->size();
+    }
+    return rows;
+  }
+
+  // Capture starts lazily, when the split actually begins scanning, so that
+  // admission reflects the splits in flight rather than every split the
+  // operator created up front.
+  if (!pendingCacheKey_.empty()) {
+    cacheBuilder_ =
+        decodeCache_->startCapture(std::exchange(pendingCacheKey_, {}));
+  }
+
   auto rowsScanned = cursor_->fetchNext(size);
   auto rowsFiltered = cursor_->getNumFilteredRows();
   if (rowsFiltered == 0) {
+    if (cacheBuilder_) {
+      if (cursor_->finishedSplit()) {
+        cacheInserts_ += cacheBuilder_->publish();
+      } else {
+        ++cacheAborts_;
+      }
+      cacheBuilder_.reset();
+    }
     return nullptr;
   }
   completedRows_ += rowsScanned;
-  return std::dynamic_pointer_cast<RowVector>(
+  auto rows = std::dynamic_pointer_cast<RowVector>(
       cursor_->createVector(pool_, outputType_, rowsFiltered));
+  if (cacheBuilder_ && !cacheBuilder_->append(rows)) {
+    ++cacheAborts_;
+    cacheBuilder_.reset();
+  }
+  return rows;
 }
 
 } // namespace facebook::velox::connector::clp

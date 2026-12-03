@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+#include <algorithm>
+
 #include <boost/algorithm/string.hpp>
 
 #include "velox/common/base/Exceptions.h"
@@ -54,6 +56,26 @@ ClpConfig::ClpConfig(std::shared_ptr<const config::ConfigBase> config) {
   storageType_ =
       stringToStorageType(config_->get<std::string>(kStorageType, "FS"));
 
+  decodeCache_.enabled =
+      config_->get<bool>(kDecodeCacheEnabled, storageType_ == StorageType::kFs);
+  decodeCache_.managementEnabled =
+      config_->get<bool>(kDecodeCacheManagementEnabled, false);
+  decodeCache_.directory = config_->get<std::string>(kDecodeCacheDir, "");
+  decodeCache_.capacityBytes =
+      config_->get<uint64_t>(kDecodeCache, decodeCache_.capacityBytes);
+  decodeCache_.entryBytes =
+      config_->get<uint64_t>(kDecodeCacheEntryBytes, decodeCache_.entryBytes);
+  decodeCache_.maxEntries =
+      config_->get<uint64_t>(kDecodeCacheMaxEntries, decodeCache_.maxEntries);
+  const uint64_t captures = config_->get<uint64_t>(
+      kDecodeCacheConcurrentCaptures, decodeCache_.maxConcurrentCaptures);
+  decodeCache_.maxConcurrentCaptures =
+      static_cast<uint32_t>(std::clamp<uint64_t>(captures, 1, 64));
+  if (0 == decodeCache_.entryBytes || 0 == decodeCache_.capacityBytes ||
+      0 == decodeCache_.maxEntries) {
+    decodeCache_.enabled = false;
+  }
+
   if (StorageType::kS3 == storageType_) {
     // Set up S3 environment variables needed by CLP using configured auth
     // provider
@@ -75,6 +97,10 @@ std::shared_ptr<ClpS3AuthProviderBase> ClpConfig::s3AuthProvider() const {
 
 ClpConfig::StorageType ClpConfig::storageType() const {
   return storageType_;
+}
+
+const ClpConfig::DecodeCacheOptions& ClpConfig::decodeCache() const {
+  return decodeCache_;
 }
 
 } // namespace facebook::velox::connector::clp
