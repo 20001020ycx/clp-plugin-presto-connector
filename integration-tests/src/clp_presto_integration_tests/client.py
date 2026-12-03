@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import prestodb.dbapi
 import requests
 
 _CLUSTER_REQUEST_TIMEOUT_SECONDS = 30
+_FINAL_QUERY_INFO_TIMEOUT_SECONDS = 30
+_FINAL_QUERY_INFO_POLL_SECONDS = 0.5
 
 
 class PrestoClient:
@@ -19,12 +22,61 @@ class PrestoClient:
         self._port = port
         self._user = user
 
-    def run(self, sql: str) -> list[list[Any]]:
-        """Runs `sql` and returns its rows, in whatever order the workers produce them."""
-        with self._connect() as connection:
+    def run(self, sql: str, session_properties: dict[str, str] | None = None) -> list[list[Any]]:
+        """
+        Runs `sql` and returns its rows, in whatever order the workers produce them.
+
+        `session_properties` are catalog-qualified, e.g. `{"clp.decode_cache_clear": "true"}`, and
+        apply only to this statement's session.
+        """
+        rows, _ = self._run_statement(sql, session_properties)
+        return rows
+
+    def run_with_metrics(
+        self, sql: str, session_properties: dict[str, str] | None = None
+    ) -> tuple[list[list[Any]], dict[str, int]]:
+        """Runs a statement and returns its rows and summed operator runtime metrics."""
+        rows, query_info = self.run_with_query_info(sql, session_properties)
+        stats = query_info["queryStats"]["runtimeStats"]
+        return rows, {name: int(metric["sum"]) for name, metric in stats.items()}
+
+    def _run_statement(
+        self, sql: str, session_properties: dict[str, str] | None
+    ) -> tuple[list[list[Any]], str]:
+        with self._connect(session_properties) as connection:
             cursor = connection.cursor()
             cursor.execute(sql)
-            return [list(row) for row in cursor.fetchall()]
+            return [list(row) for row in cursor.fetchall()], str(cursor.stats["queryId"])
+
+    def run_with_query_info(
+        self, sql: str, session_properties: dict[str, str] | None = None
+    ) -> tuple[list[list[Any]], dict[str, Any]]:
+        """Runs `sql` and returns its rows along with the query's final query info."""
+        rows, query_id = self._run_statement(sql, session_properties)
+        return rows, self.query_info(query_id)
+
+    def query_info(self, query_id: str) -> dict[str, Any]:
+        """
+        Returns the query info (`GET /v1/query/{queryId}`) of a finished query.
+
+        The coordinator answers the client before every task has reported its final statistics,
+        so this waits until the info is marked final.
+        """
+        deadline = time.monotonic() + _FINAL_QUERY_INFO_TIMEOUT_SECONDS
+        while True:
+            response = requests.get(
+                f"http://{self._host}:{self._port}/v1/query/{query_id}",
+                headers={"X-Presto-User": self._user},
+                timeout=_CLUSTER_REQUEST_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
+            info: dict[str, Any] = response.json()
+            if info.get("finalQueryInfo"):
+                return info
+            if time.monotonic() >= deadline:
+                msg = f"query info of {query_id} not final in time"
+                raise TimeoutError(msg)
+            time.sleep(_FINAL_QUERY_INFO_POLL_SECONDS)
 
     def scalar(self, sql: str) -> Any:
         """Runs `sql`, which must return exactly one row holding exactly one column."""
@@ -52,11 +104,14 @@ class PrestoClient:
         except (requests.RequestException, ValueError):
             return False
 
-    def _connect(self) -> prestodb.dbapi.Connection:
+    def _connect(
+        self, session_properties: dict[str, str] | None = None
+    ) -> prestodb.dbapi.Connection:
         return prestodb.dbapi.Connection(
             host=self._host,
             port=self._port,
             user=self._user,
             catalog="clp",
             schema="default",
+            session_properties=session_properties,
         )

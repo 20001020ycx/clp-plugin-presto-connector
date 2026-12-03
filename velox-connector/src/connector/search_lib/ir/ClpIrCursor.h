@@ -30,8 +30,10 @@ class ClpIrCursor final : public BaseClpCursor {
   explicit ClpIrCursor(
       clp_s::InputSource inputSource,
       std::string_view splitPath,
+      clp_s::NetworkAuthOption networkAuthOption,
       bool ignoreCase)
-      : BaseClpCursor(inputSource, splitPath), ignoreCase_(ignoreCase) {}
+      : BaseClpCursor(inputSource, splitPath, std::move(networkAuthOption)),
+        ignoreCase_(ignoreCase) {}
 
   ClpIrCursor(const ClpIrCursor&) = delete;
   ClpIrCursor& operator=(const ClpIrCursor&) = delete;
@@ -39,6 +41,10 @@ class ClpIrCursor final : public BaseClpCursor {
   ClpIrCursor& operator=(ClpIrCursor&&) = delete;
 
   uint64_t fetchNext(uint64_t numRows) override;
+
+  bool finishedSplit() const override {
+    return irDeserializer_ && irDeserializer_->is_stream_completed();
+  }
 
   size_t getNumFilteredRows() const override;
 

@@ -16,28 +16,42 @@
 
 #pragma once
 
-#include <set>
+#include <cstdint>
+#include <memory>
+#include <string>
 
 #include "velox/connectors/Connector.h"
 #include "connector/ClpConfig.h"
 #include "connector/search_lib/BaseClpCursor.h"
-
-namespace clp_s {
-class BaseColumnReader;
-} // namespace clp_s
+#include "connector/search_lib/ClpScanStats.h"
 
 namespace facebook::velox::connector::clp {
 
 class ClpS3AuthProviderBase;
+class ClpDecodeCache;
+class CachedSplit;
+class CachedSplitBuilder;
 
 class ClpDataSource : public DataSource {
  public:
+  /// @param outputType
+  /// @param tableHandle
+  /// @param columnHandles
+  /// @param pool
+  /// @param clpConfig
+  /// @param decodeCache Optional decoded-row cache shared by the catalog.
+  /// @param scanLabel Names the scan in the per-split log lines (see
+  /// `ClpConfig::kLogSplitStats`).
   ClpDataSource(
       const RowTypePtr& outputType,
       const ConnectorTableHandlePtr& tableHandle,
       const connector::ColumnHandleMap& columnHandles,
       velox::memory::MemoryPool* pool,
-      std::shared_ptr<const ClpConfig>& clpConfig);
+      std::shared_ptr<const ClpConfig>& clpConfig,
+      std::shared_ptr<ClpDecodeCache> decodeCache = nullptr,
+      std::string scanLabel = "");
+
+  ~ClpDataSource() override;
 
   void addSplit(std::shared_ptr<ConnectorSplit> split) override;
 
@@ -50,17 +64,17 @@ class ClpDataSource : public DataSource {
     VELOX_NYI("Dynamic filters not supported by ClpConnector.");
   }
 
-  uint64_t getCompletedBytes() override {
-    return completedBytes_;
-  }
+  /// @return The archive bytes the scan has taken from storage.
+  uint64_t getCompletedBytes() override;
 
   uint64_t getCompletedRows() override {
     return completedRows_;
   }
 
-  std::unordered_map<std::string, RuntimeMetric> getRuntimeStats() override {
-    return {};
-  }
+  /// @return The scan's timers and counters, as running totals over its
+  /// splits. Velox replaces the values it has with these on each call. The
+  /// metrics are described in docs/runtime-metrics.md.
+  std::unordered_map<std::string, RuntimeMetric> getRuntimeStats() override;
 
  private:
   /// Recursively adds fields from the column type to the list of fields to be
@@ -72,17 +86,45 @@ class ClpDataSource : public DataSource {
       const TypePtr& columnType,
       const std::string& parentName);
 
+  /// Ends the split in progress, if any: destroys its cursor, which closes its
+  /// archive, and finishes the split's metrics. A split served from the decode
+  /// cache has no cursor, but its metrics are finished all the same.
+  void finishSplit();
+
   ClpConfig::StorageType storageType_;
   velox::memory::MemoryPool* pool_;
   RowTypePtr outputType_;
-  std::set<std::string> columnUntypedNames_;
   uint64_t completedRows_{0};
-  uint64_t completedBytes_{0};
 
   std::vector<search_lib::Field> fields_;
 
   std::unique_ptr<search_lib::BaseClpCursor> cursor_;
   std::shared_ptr<ClpS3AuthProviderBase> s3AuthProvider_;
+
+  std::shared_ptr<search_lib::ClpScanStats> scanStats_;
+  bool logSplitStats_{false};
+  std::string scanLabel_;
+  std::string splitPath_;
+  /// "hit" or "miss" for a split the decode cache looked up, for the per-split
+  /// log; null otherwise.
+  const char* splitCache_{nullptr};
+
+  std::shared_ptr<ClpDecodeCache> decodeCache_;
+
+  /// Present after a cache miss until the first batch attempts capture.
+  std::string pendingCacheKey_;
+  /// This scan's cache traffic, reported through `getRuntimeStats`.
+  uint64_t cacheHits_{0};
+  uint64_t cacheMisses_{0};
+  uint64_t cacheInserts_{0};
+  uint64_t cacheAborts_{0};
+  /// Set when the whole split was served from the cache.
+  std::unique_ptr<CachedSplit> cachedSplit_;
+  /// Captures this split while its cursor scans.
+  std::unique_ptr<CachedSplitBuilder> cacheBuilder_;
+
+  /// Builds the projection signature stored in the cache key.
+  std::string cacheProjection() const;
 };
 
 } // namespace facebook::velox::connector::clp
