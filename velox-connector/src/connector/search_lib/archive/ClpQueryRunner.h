@@ -42,14 +42,20 @@ namespace facebook::velox::connector::clp::search_lib {
 /// then consumed by the ClpVectorLoader.
 class ClpQueryRunner : public clp_s::search::QueryRunner {
  public:
+  /// @param match The schema matching result for `expr`, which provides the
+  /// query that each schema is filtered with.
+  /// @param expr The archive-level query. Only its string filters are used, to
+  /// build the expression that `global_init()` precomputes dictionary lookups
+  /// from.
+  /// @param archiveReader
+  /// @param ignoreCase
+  /// @param projection
   ClpQueryRunner(
       const std::shared_ptr<clp_s::search::SchemaMatch>& match,
       const std::shared_ptr<clp_s::search::ast::Expression>& expr,
       const std::shared_ptr<clp_s::ArchiveReader>& archiveReader,
       bool ignoreCase,
-      const std::shared_ptr<clp_s::search::Projection>& projection)
-      : clp_s::search::QueryRunner(match, expr, archiveReader, ignoreCase),
-        projection_(projection) {}
+      const std::shared_ptr<clp_s::search::Projection>& projection);
 
   /// Initializes the filter with schema information and column readers.
   ///
