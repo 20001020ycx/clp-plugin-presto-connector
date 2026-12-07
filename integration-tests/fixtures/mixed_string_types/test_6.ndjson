@@ -1,0 +1,6 @@
+{"line": "INFO [main] Starting the name node"}
+{"line": "WARN [main] BlockPlacementPolicy could not place a replica"}
+{"line": "ERROR IOException while reading a block"}
+{"line": "java.lang.IllegalStateException"}
+{"line": "BlockPlacementPolicyException"}
+{"line": "heartbeat"}
