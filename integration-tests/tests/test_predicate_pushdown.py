@@ -49,6 +49,28 @@ def test_nested_predicates(client: PrestoClient, table: str) -> None:
     assert rows == [["storage", "disk_usage"]]
 
 
+@pytest.mark.archive
+def test_negated_like_over_mixed_string_types(client: PrestoClient) -> None:
+    """
+    A NOT LIKE ANDed with an OR of LIKEs filters a column stored both as a ClpString and as a
+    VarString.
+
+    `line` is a ClpString in records that contain a space and a VarString in records that don't.
+    `'% [%'` contains a space, so it can match only ClpString values, while `'%Exception%'` and
+    `'%BlockPlacementPolicy%'` can match either type.
+    """
+    rows = client.run(
+        "SELECT line FROM clp.default.mixed_string_types"
+        " WHERE (line LIKE '% [%' OR line LIKE '%Exception%')"
+        " AND line NOT LIKE '%BlockPlacementPolicy%'"
+    )
+    assert sorted(rows) == [
+        ["ERROR IOException while reading a block"],
+        ["INFO [main] Starting the name node"],
+        ["java.lang.IllegalStateException"],
+    ]
+
+
 @pytest.mark.udf
 def test_predicates_through_udfs(client: PrestoClient) -> None:
     """Runs the same predicate through the CLP_GET_* UDFs, so that both access paths are covered."""
