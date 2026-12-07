@@ -33,6 +33,7 @@ public class ClpConfig {
     private long metadataExpireInterval = 600;
 
     private String splitFilterConfig;
+    private boolean splitFilterTimestampDiscoveryEnabled = true;
     private SplitFilterProviderType splitFilterProviderType = SplitFilterProviderType.MYSQL;
     private SplitProviderType splitProviderType = SplitProviderType.MYSQL;
 
@@ -124,6 +125,22 @@ public class ClpConfig {
     @Config("clp.split-filter-config")
     public ClpConfig setSplitFilterConfig(String splitFilterConfig) {
         this.splitFilterConfig = splitFilterConfig;
+        return this;
+    }
+
+    public boolean isSplitFilterTimestampDiscoveryEnabled() {
+        return splitFilterTimestampDiscoveryEnabled;
+    }
+
+    @Config("clp.split-filter-timestamp-discovery-enabled")
+    @ConfigDescription(
+        "Whether the MYSQL split filter provider discovers timestamp split filters from the "
+                + "metadata database for tables without a configured range mapping"
+    )
+    public ClpConfig setSplitFilterTimestampDiscoveryEnabled(
+            boolean splitFilterTimestampDiscoveryEnabled
+    ) {
+        this.splitFilterTimestampDiscoveryEnabled = splitFilterTimestampDiscoveryEnabled;
         return this;
     }
 

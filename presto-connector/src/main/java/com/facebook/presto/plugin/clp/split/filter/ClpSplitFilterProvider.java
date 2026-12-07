@@ -84,7 +84,7 @@ public abstract class ClpSplitFilterProvider {
 
     /**
      * Rewrites {@code pushDownExpression} to remap filter conditions based on the
-     * {@code "customOptions"} for the given scope.
+     * {@code "customOptions"} for the given scope and on {@code discoveredFilters}.
      * <p>
      * </p>
      * {@code scope} follows the format {@code catalog[.schema][.table]}, and determines which
@@ -94,13 +94,31 @@ public abstract class ClpSplitFilterProvider {
      * {@code "customOptions"}.
      *
      * @param scope the scope of the filter
+     * @param discoveredFilters the filters returned by {@link #discoverSplitFilters} for the table
+     * being scanned
      * @param pushDownExpression the expression to be rewritten
      * @return the rewritten expression
      */
     public abstract String remapSplitFilterPushDownExpression(
             String scope,
+            List<ClpSplitFilterConfig> discoveredFilters,
             String pushDownExpression
     );
+
+    /**
+     * Discovers split filters for a table from the provider's metadata store. Discovered filters
+     * apply in addition to the table's configured filters and are never required.
+     * <p>
+     * </p>
+     * The result reflects the metadata at the time of the call, so callers should discover the
+     * filters for each table scan rather than reuse them.
+     *
+     * @param tableScope the scope of the table, in the format {@code catalog.schema.table}
+     * @return the discovered filters, which are empty unless the implementation discovers filters
+     */
+    public List<ClpSplitFilterConfig> discoverSplitFilters(String tableScope) {
+        return ImmutableList.of();
+    }
 
     /**
      * Checks for the given table, if {@code splitFilterPushDownExpression} contains all required
@@ -134,6 +152,18 @@ public abstract class ClpSplitFilterProvider {
 
     public Set<String> getColumnNames(String scope) {
         return collectColumnNamesFromScopes(scope, this::getAllColumnNamesFromFilters);
+    }
+
+    /**
+     * @param scope the scope of the filter
+     * @param discoveredFilters the filters returned by {@link #discoverSplitFilters} for the table
+     * being scanned
+     * @return the names of the columns that have a configured or discovered filter
+     */
+    public Set<String> getColumnNames(String scope, List<ClpSplitFilterConfig> discoveredFilters) {
+        return ImmutableSet.<String>builder().addAll(getColumnNames(scope)).addAll(
+                getAllColumnNamesFromFilters(discoveredFilters)
+        ).build();
     }
 
     /**

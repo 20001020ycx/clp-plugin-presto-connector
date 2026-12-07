@@ -364,6 +364,24 @@ public class TestClpFilterToKql extends TestClpQueryBase {
                 "(\"fare\" = 0)",
                 testMetadataFilterColumns
         );
+
+        // Negations have no metadata SQL, since an archive whose metadata matches the
+        // non-negated expression can still hold rows that match the negation.
+        testPushDown(sessionHolder, "fare != 0", "NOT fare: 0", null, testMetadataFilterColumns);
+        testPushDown(
+                sessionHolder,
+                "NOT (fare > 0)",
+                "NOT fare > 0",
+                null,
+                testMetadataFilterColumns
+        );
+        testPushDown(
+                sessionHolder,
+                "fare > 0 AND fare <> 5",
+                "(fare > 0 AND NOT fare: 5)",
+                "(\"fare\" > 0)",
+                testMetadataFilterColumns
+        );
     }
 
     @Test

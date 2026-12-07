@@ -13,6 +13,8 @@ package com.facebook.presto.plugin.clp.split.filter;
 
 import static com.facebook.presto.plugin.clp.split.filter.ClpSplitFilterConfig.CustomSplitFilterOptions;
 
+import java.util.List;
+
 import com.google.inject.Inject;
 
 import com.facebook.presto.plugin.clp.ClpConfig;
@@ -28,7 +30,11 @@ public class ClpIntegrationTestSplitFilterProvider extends ClpSplitFilterProvide
     }
 
     @Override
-    public String remapSplitFilterPushDownExpression(String scope, String pushDownExpression) {
+    public String remapSplitFilterPushDownExpression(
+            String scope,
+            List<ClpSplitFilterConfig> discoveredFilters,
+            String pushDownExpression
+    ) {
         return pushDownExpression;
     }
 
