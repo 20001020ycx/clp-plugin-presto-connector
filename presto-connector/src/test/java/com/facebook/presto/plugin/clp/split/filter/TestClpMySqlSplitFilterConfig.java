@@ -20,6 +20,7 @@ import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Paths;
 
+import com.google.common.collect.ImmutableList;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
@@ -70,6 +71,7 @@ public class TestClpMySqlSplitFilterConfig {
         );
         String remappedSql1 = filterProvider.remapSplitFilterPushDownExpression(
                 "clp.default.table_1",
+                ImmutableList.of(),
                 splitFilterSql1
         );
         assertEquals(
@@ -84,6 +86,7 @@ public class TestClpMySqlSplitFilterConfig {
         );
         String remappedSql2 = filterProvider.remapSplitFilterPushDownExpression(
                 "clp.default.table_1",
+                ImmutableList.of(),
                 splitFilterSql2
         );
         assertEquals(
@@ -98,6 +101,7 @@ public class TestClpMySqlSplitFilterConfig {
         );
         String remappedSql3 = filterProvider.remapSplitFilterPushDownExpression(
                 "clp.default.table_1",
+                ImmutableList.of(),
                 splitFilterSql3
         );
         assertEquals(
@@ -112,6 +116,7 @@ public class TestClpMySqlSplitFilterConfig {
         );
         String remappedSql4 = filterProvider.remapSplitFilterPushDownExpression(
                 "clp.default.table_1",
+                ImmutableList.of(),
                 splitFilterSql4
         );
         assertEquals(
@@ -122,6 +127,7 @@ public class TestClpMySqlSplitFilterConfig {
         String splitFilterSql5 = format("(\"msg.timestamp\" = %s)", lowerBound);
         String remappedSql5 = filterProvider.remapSplitFilterPushDownExpression(
                 "clp.default.table_1",
+                ImmutableList.of(),
                 splitFilterSql5
         );
         assertEquals(

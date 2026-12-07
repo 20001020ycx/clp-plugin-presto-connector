@@ -311,14 +311,10 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
             return new ClpExpression(node);
         }
         String notPushDownExpression = "NOT " + expression.getPushDownExpression().get();
-        if (expression.getMetadataSqlQuery().isPresent()) {
-            return new ClpExpression(
-                    notPushDownExpression,
-                    "NOT " + expression.getMetadataSqlQuery()
-            );
-        } else {
-            return new ClpExpression(notPushDownExpression);
-        }
+        // A metadata filter skips an archive when no value in it can match. Negating the filter
+        // would skip archives where some value matches, which can still hold rows that match the
+        // negated expression, so a negation has no metadata SQL query.
+        return new ClpExpression(notPushDownExpression);
     }
 
     /**
@@ -506,16 +502,13 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                         )
                 );
             } else {
-                if (metadataFilterColumns.contains(variableName)) {
-                    metadataSqlQuery = format("NOT \"%s\" = %s", variableName, literalString);
-                }
+                // See handleNot for why a negation has no metadata SQL query.
                 return new ClpExpression(
                         format(
                                 "NOT %s: %s",
                                 variableName,
                                 formatLiteral(literalType, literalString)
-                        ),
-                        metadataSqlQuery
+                        )
                 );
             }
         } else
