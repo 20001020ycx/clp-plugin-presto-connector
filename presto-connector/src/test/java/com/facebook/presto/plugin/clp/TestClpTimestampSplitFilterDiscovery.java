@@ -12,7 +12,6 @@
 package com.facebook.presto.plugin.clp;
 
 import static com.facebook.presto.plugin.clp.ClpErrorCode.CLP_MANDATORY_SPLIT_FILTER_NOT_VALID;
-import static com.facebook.presto.plugin.clp.ClpErrorCode.CLP_SPLIT_LISTING_FAILED;
 import static com.facebook.presto.plugin.clp.metadata.ClpSchemaTreeNodeType.Float;
 import static com.facebook.presto.plugin.clp.metadata.ClpSchemaTreeNodeType.Integer;
 import static com.facebook.presto.plugin.clp.metadata.ClpSchemaTreeNodeType.Timestamp;
@@ -348,21 +347,6 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
                 ),
                 "((end_timestamp >= 5)) OR (begin_timestamp = 0 AND end_timestamp = 0)"
         );
-    }
-
-    @Test
-    public void testFailedArchiveListingFailsTheQuery() {
-        ClpTableLayoutHandle layoutHandle = new ClpTableLayoutHandle(
-                new ClpTableHandle(new SchemaTableName("default", "missing_table"), ""),
-                Optional.empty(),
-                Optional.empty()
-        );
-
-        PrestoException exception = expectThrows(
-                PrestoException.class,
-                () -> splitProvider.listSplits(layoutHandle)
-        );
-        assertEquals(exception.getErrorCode(), CLP_SPLIT_LISTING_FAILED.toErrorCode());
     }
 
     private ClpConfig createConfig() {

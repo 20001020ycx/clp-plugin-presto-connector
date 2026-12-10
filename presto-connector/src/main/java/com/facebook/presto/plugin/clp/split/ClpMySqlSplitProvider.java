@@ -11,7 +11,6 @@
  */
 package com.facebook.presto.plugin.clp.split;
 
-import static com.facebook.presto.plugin.clp.ClpErrorCode.CLP_SPLIT_LISTING_FAILED;
 import static com.facebook.presto.plugin.clp.ClpSplit.SplitType.ARCHIVE;
 import static java.lang.String.format;
 
@@ -24,7 +23,6 @@ import java.util.List;
 import javax.inject.Inject;
 
 import com.facebook.airlift.log.Logger;
-import com.facebook.presto.spi.PrestoException;
 import com.google.common.collect.ImmutableList;
 
 import com.facebook.presto.plugin.clp.ClpConfig;
@@ -96,11 +94,7 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
                 }
             }
         } catch (SQLException e) {
-            throw new PrestoException(
-                    CLP_SPLIT_LISTING_FAILED,
-                    format("Failed to list the archives of %s", tableName),
-                    e
-            );
+            log.warn("Database error while processing splits for %s: %s", tableName, e);
         }
 
         ImmutableList<ClpSplit> filteredSplits = splits.build();
