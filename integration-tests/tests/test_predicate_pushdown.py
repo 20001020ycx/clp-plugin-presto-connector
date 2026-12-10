@@ -60,6 +60,23 @@ def test_predicates_through_udfs(client: PrestoClient) -> None:
     assert rows == [["req-106", "/auth/login"]]
 
 
+@pytest.mark.udf
+def test_timestamp_range_through_udf(client: PrestoClient) -> None:
+    """A range on CLP_GET_TIMESTAMP keeps only the records whose timestamp falls inside it."""
+    rows = client.run(
+        "SELECT CLP_GET_STRING('requestId'), CLP_GET_TIMESTAMP('timestamp')"
+        " FROM clp.default.multi_archive"
+        " WHERE CLP_GET_TIMESTAMP('timestamp') >= TIMESTAMP '2025-04-30 08:45:00'"
+        " AND CLP_GET_TIMESTAMP('timestamp') < TIMESTAMP '2025-04-30 08:45:15'"
+        " ORDER BY 2"
+    )
+    assert rows == [
+        ["req-100", "2025-04-30 08:45:00.000"],
+        ["req-101", "2025-04-30 08:45:05.000"],
+        ["req-102", "2025-04-30 08:45:10.000"],
+    ]
+
+
 def test_array_field(client: PrestoClient) -> None:
     """
     Array elements come back JSON-quoted, and this test asserts that as it stands.

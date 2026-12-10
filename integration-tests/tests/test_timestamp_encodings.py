@@ -34,6 +34,21 @@ def test_ir_timestamps(client: PrestoClient) -> None:
     assert rows == [[_INSTANT], ["2025-12-17 20:23:25.000"], [None]]
 
 
+@pytest.mark.udf
+def test_udf_reads_like_typed_column(client: PrestoClient) -> None:
+    """CLP_GET_TIMESTAMP projects and filters a polymorphic field like its timestamp column."""
+    assert client.run("SELECT CLP_GET_TIMESTAMP('timestamp') FROM clp.default.timestamps") == (
+        client.run("SELECT timestamp_timestamp FROM clp.default.timestamps")
+    )
+    assert client.scalar(
+        "SELECT COUNT(*) FROM clp.default.timestamps"
+        f" WHERE CLP_GET_TIMESTAMP('timestamp') = TIMESTAMP '{_INSTANT_LITERAL}'"
+    ) == client.scalar(
+        "SELECT COUNT(*) FROM clp.default.timestamps"
+        f" WHERE timestamp_timestamp = TIMESTAMP '{_INSTANT_LITERAL}'"
+    )
+
+
 @pytest.mark.xfail(
     reason=(
         "Non-blocking: filtering on a timestamp column drops the integer-encoded records, even"
