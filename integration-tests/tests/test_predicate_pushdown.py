@@ -63,7 +63,7 @@ def test_predicates_through_udfs(client: PrestoClient) -> None:
 @pytest.mark.udf
 @pytest.mark.archive
 def test_timestamp_range_through_udf(client: PrestoClient) -> None:
-    """A range on CLP_GET_TIMESTAMP keeps only the records whose timestamp falls inside it."""
+    """req-103 falls exactly on the excluded upper bound."""
     rows = client.run(
         "SELECT CLP_GET_STRING('requestId'), CLP_GET_TIMESTAMP('timestamp')"
         " FROM clp.default.multi_archive"

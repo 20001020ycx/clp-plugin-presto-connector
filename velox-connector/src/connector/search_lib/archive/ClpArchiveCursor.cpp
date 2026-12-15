@@ -36,8 +36,6 @@ using namespace clp_s::search::ast;
 
 namespace facebook::velox::connector::clp::search_lib {
 namespace {
-// CLP also compares timestamp literals with numeric fields. In archives with a
-// dedicated timestamp type, those fields project as NULL, even in filter-only scans.
 auto restrictTimestampFilters(Expression& expr) -> void {
   if (auto* const filter{dynamic_cast<FilterExpr*>(&expr)}) {
     if (std::dynamic_pointer_cast<TimestampLiteral>(filter->get_operand())) {
