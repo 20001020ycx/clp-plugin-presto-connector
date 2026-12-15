@@ -36,7 +36,9 @@ using namespace clp_s::search::ast;
 
 namespace facebook::velox::connector::clp::search_lib {
 namespace {
-auto restrictTimestampFilters(Expression& expr) -> void {
+/// Makes every filter against a timestamp literal match only columns stored as
+/// timestamps. By default, such a filter also matches integers and floats.
+void restrictTimestampFilters(Expression& expr) {
   if (auto* const filter{dynamic_cast<FilterExpr*>(&expr)}) {
     if (std::dynamic_pointer_cast<TimestampLiteral>(filter->get_operand())) {
       filter->get_column()->set_matching_type(LiteralType::TimestampT);

@@ -215,16 +215,9 @@ WHERE CLP_GET_STRING('method') = 'POST'
   AND CLP_GET_BIGINT('status') = 200;
 ```
 
-This returns the same `req-106`, `/auth/login` row. Other field-access functions include
-`CLP_GET_DOUBLE`, `CLP_GET_BOOL`, `CLP_GET_TIMESTAMP`, and `CLP_GET_STRING_ARRAY`. Their field paths
-must be constant strings. `CLP_GET_JSON_STRING()` selects the full record as JSON.
+This returns the same `req-106`, `/auth/login` row. Other field-access functions include `CLP_GET_DOUBLE`, `CLP_GET_BOOL`, `CLP_GET_TIMESTAMP`, and `CLP_GET_STRING_ARRAY`. Their field paths must be constant strings. `CLP_GET_JSON_STRING()` selects the full record as JSON.
 
-In clp-s archive format v0.5.0 and newer, `CLP_GET_TIMESTAMP('timestamp')` returns a `TIMESTAMP`
-only when clp-s stored the field as a `Timestamp`. For example, if you compress an integer epoch
-value without a timestamp key, `CLP_GET_BIGINT('timestamp')` returns the integer and
-`CLP_GET_TIMESTAMP('timestamp')` returns `NULL`. With `--timestamp-key timestamp`, clp-s stores the
-recognized value as a timestamp instead. The same rule applies to direct `TIMESTAMP` columns. Older
-archives and IR streams still support numeric timestamps.
+In clp-s archive format v0.5.0 and newer, `CLP_GET_TIMESTAMP('timestamp')` returns a `TIMESTAMP` only when clp-s stored the field as a `Timestamp`. For example, if you compress an integer epoch value without a timestamp key, `CLP_GET_BIGINT('timestamp')` returns the integer and `CLP_GET_TIMESTAMP('timestamp')` returns `NULL`. With `--timestamp-key timestamp`, clp-s stores the recognized value as a timestamp instead. The same rule applies to direct `TIMESTAMP` columns. Older archives and IR streams still support numeric timestamps.
 
 The planner rewrites these functions into typed column references. Supported predicates are translated into CLP queries, and configured metadata filters can exclude archives before they are opened. For MySQL metadata, archive pruning is configured through `clp.split-filter-config`; the Helm chart exposes it through `splitFilter`.
 

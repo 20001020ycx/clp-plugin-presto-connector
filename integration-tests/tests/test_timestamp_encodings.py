@@ -37,7 +37,12 @@ def test_ir_timestamps(client: PrestoClient) -> None:
 @pytest.mark.udf
 @pytest.mark.archive
 def test_timestamp_key_changes_stored_type(client: PrestoClient) -> None:
-    """Only the second v0.5.1 archive was compressed with `--timestamp-key timestamp`."""
+    """
+    Each typed UDF reads only the records that store the field under its type.
+
+    Only the second v0.5.1 archive was compressed with `--timestamp-key timestamp`, so only its
+    records store the field as a timestamp.
+    """
     instant = "2025-04-30 08:50:05.125"
     rows = client.run(
         "SELECT id, CLP_GET_STRING('timestamp'), CLP_GET_DOUBLE('timestamp'),"
@@ -81,7 +86,12 @@ def test_timestamp_filter_matches_stored_type(
 @pytest.mark.udf
 @pytest.mark.archive
 def test_udf_reads_like_typed_column(client: PrestoClient) -> None:
-    """The v0.3.2 archive stores timestamp keys as date strings, integers, and floats."""
+    """
+    CLP_GET_TIMESTAMP projects and filters a field like its timestamp column.
+
+    The v0.3.2 archive stores timestamp keys as date strings, integers, and floats, and all of
+    them read back as timestamps.
+    """
     assert client.run("SELECT CLP_GET_TIMESTAMP('timestamp') FROM clp.default.timestamps") == (
         client.run("SELECT timestamp_timestamp FROM clp.default.timestamps")
     )
