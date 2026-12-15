@@ -26,7 +26,6 @@ class SchemaReader;
 } // namespace clp_s
 
 namespace clp_s::search {
-class Projection;
 class SchemaMatch;
 } // namespace clp_s::search
 
@@ -63,7 +62,6 @@ class ClpArchiveCursor final : public BaseClpCursor {
   bool currentSchemaTableLoaded_{false};
   std::shared_ptr<std::vector<uint64_t>> filteredRowIndices_;
   std::vector<int32_t> matchedSchemas_;
-  std::shared_ptr<clp_s::search::Projection> projection_;
   std::shared_ptr<ClpQueryRunner> queryRunner_;
   size_t columnIndex_{0};
   size_t projectedColumnIndex_{0};
