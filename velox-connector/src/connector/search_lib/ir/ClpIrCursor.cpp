@@ -19,6 +19,7 @@
 #include "clp_s/search/ast/SetTimestampLiteralPrecision.hpp"
 #include "clp_s/search/ast/TimestampLiteral.hpp"
 
+#include "ffi/ir_stream/IrDeserializationError.hpp"
 #include "ffi/ir_stream/search/QueryHandler.hpp"
 #include "connector/ClpColumnHandle.h"
 #include "connector/search_lib/ir/ClpIrCursor.h"
@@ -178,7 +179,14 @@ ystdlib::error_handling::Result<void> ClpIrCursor::deserialize(
         irDeserializer_->deserialize_next_ir_unit(*irReaderZstdWrapper_);
     if (deserializeResult.has_error()) {
       auto error = deserializeResult.error();
-      if (std::errc::result_out_of_range == error ||
+      // A stream that is still being written has no end-of-stream unit, so
+      // reading past its last complete unit isn't a failure.
+      using ::clp::ffi::ir_stream::IrDeserializationError;
+      using ::clp::ffi::ir_stream::IrDeserializationErrorEnum;
+      IrDeserializationError const incompleteStream{
+          IrDeserializationErrorEnum::IncompleteStream};
+      if (incompleteStream == error ||
+          std::errc::result_out_of_range == error ||
           irDeserializer_->is_stream_completed()) {
         break;
       }
