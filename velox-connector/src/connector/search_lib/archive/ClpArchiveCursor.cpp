@@ -226,8 +226,8 @@ ErrorCode ClpArchiveCursor::loadSplit() {
       }
 
       // `Projection` doesn't expose which nodes each of its columns matched, so
-      // resolve each column with its own `Projection` to keep the nodes in
-      // output column order.
+      // resolve each column with its own `Projection` to learn which nodes
+      // that column matched.
       Projection columnProjection{Projection::Mode::Explicit};
       columnProjection.add_column(columnDescriptor);
       columnProjection.resolve_columns(*schemaTree);
