@@ -14,9 +14,13 @@
  * limitations under the License.
  */
 
+#include <cstring>
+#include <optional>
+
 #include <glog/logging.h>
 
 #include "clp_s/ArchiveReader.hpp"
+#include "clp_s/ArchiveReaderAdaptor.hpp"
 #include "clp_s/SingleFileArchiveDefs.hpp"
 #include "clp_s/search/EvaluateTimestampIndex.hpp"
 #include "clp_s/search/Projection.hpp"
@@ -26,6 +30,7 @@
 #include "clp_s/search/ast/SetTimestampLiteralPrecision.hpp"
 #include "clp_s/search/ast/TimestampLiteral.hpp"
 #include "connector/ClpColumnHandle.h"
+#include "connector/search_lib/ClpArchiveVersion.h"
 #include "connector/search_lib/archive/ClpArchiveCursor.h"
 #include "connector/search_lib/archive/ClpArchiveJsonStringVectorLoader.h"
 #include "connector/search_lib/archive/ClpArchiveVectorLoader.h"
@@ -52,6 +57,37 @@ void restrictTimestampFilters(Expression& expr) {
     restrictTimestampFilters(dynamic_cast<Expression&>(*child));
   }
 }
+
+/// Reads an archive's header, even if the rest of its metadata can't be parsed.
+///
+/// @param archivePath
+/// @param networkAuthOption
+/// @return The header, or std::nullopt if it can't be read or the path isn't a
+/// clp-s archive.
+std::optional<ArchiveHeader> readArchiveHeader(
+    Path const& archivePath,
+    NetworkAuthOption const& networkAuthOption) {
+  try {
+    ArchiveReaderAdaptor adaptor{archivePath, networkAuthOption};
+    try {
+      static_cast<void>(adaptor.load_archive_metadata());
+    } catch (std::exception const&) {
+      // The header is read before the rest of the metadata, so it is set even
+      // if parsing the metadata fails.
+    }
+    auto const& header = adaptor.get_header();
+    if (0 !=
+        std::memcmp(
+            header.magic_number,
+            cStructuredSFAMagicNumber.data(),
+            cStructuredSFAMagicNumber.size())) {
+      return std::nullopt;
+    }
+    return header;
+  } catch (std::exception const&) {
+    return std::nullopt;
+  }
+}
 } // namespace
 
 ClpArchiveCursor::ClpArchiveCursor(
@@ -61,6 +97,17 @@ ClpArchiveCursor::ClpArchiveCursor(
       filteredRowIndices_(std::make_shared<std::vector<uint64_t>>()) {}
 
 ClpArchiveCursor::~ClpArchiveCursor() = default;
+
+void ClpArchiveCursor::throwIfArchiveVersionUnsupported(
+    std::optional<ArchiveHeader> const& header) const {
+  if (false == header.has_value()) {
+    return;
+  }
+  if (auto error = checkClpArchiveVersion(
+          splitPath_, header->version, cArchiveVersion)) {
+    VELOX_USER_FAIL("{}", error.value());
+  }
+}
 
 uint64_t ClpArchiveCursor::fetchNext(uint64_t numRows) {
   filteredRowIndices_->clear();
@@ -140,15 +187,20 @@ ErrorCode ClpArchiveCursor::loadSplit() {
   auto networkAuthOption = inputSource_ == InputSource::Filesystem
       ? NetworkAuthOption{.method = AuthMethod::None}
       : NetworkAuthOption{.method = AuthMethod::S3PresignedUrlV4};
+  auto const archivePath = get_path_object_for_raw_path(splitPath_);
 
   try {
     archiveReader_ = std::make_shared<ArchiveReader>(
-        get_path_object_for_raw_path(splitPath_),
-        ArchiveReader::Options{.network_auth = networkAuthOption});
+        archivePath, ArchiveReader::Options{.network_auth = networkAuthOption});
   } catch (std::exception& e) {
+    // A newer archive format usually fails while its metadata is parsed, so
+    // read the header on its own to report the version instead.
+    throwIfArchiveVersionUnsupported(
+        readArchiveHeader(archivePath, networkAuthOption));
     VLOG(2) << "Failed to open archive file: " << e.what();
     return ErrorCode::InternalError;
   }
+  throwIfArchiveVersionUnsupported(archiveReader_->get_header());
 
   auto timestampDict = archiveReader_->get_timestamp_dictionary();
   auto schemaTree = archiveReader_->get_schema_tree();

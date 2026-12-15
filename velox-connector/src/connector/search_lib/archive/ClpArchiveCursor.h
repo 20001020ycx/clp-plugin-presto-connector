@@ -16,11 +16,13 @@
 
 #pragma once
 
+#include <optional>
 #include <unordered_set>
 
 #include "connector/search_lib/BaseClpCursor.h"
 
 namespace clp_s {
+struct ArchiveHeader;
 class ArchiveReader;
 class SchemaReader;
 } // namespace clp_s
@@ -69,6 +71,14 @@ class ClpArchiveCursor final : public BaseClpCursor {
   std::shared_ptr<clp_s::search::SchemaMatch> schemaMatch_;
 
   const std::vector<clp_s::BaseColumnReader*>& getProjectedColumns() const;
+
+  /// Throws a VeloxUserError if the archive's format is newer than this
+  /// connector can read.
+  ///
+  /// @param header The archive's header, or std::nullopt if it couldn't be
+  /// read.
+  void throwIfArchiveVersionUnsupported(
+      std::optional<clp_s::ArchiveHeader> const& header) const;
 
   VectorPtr createVectorHelper(
       memory::MemoryPool* pool,
