@@ -73,6 +73,16 @@ public final class ClpFunctions {
         );
     }
 
+    @ScalarFunction(value = "CLP_GET_TIMESTAMP", deterministic = false)
+    @Description("Retrieves a timestamp value corresponding to the given JSON path.")
+    @SqlType(StandardTypes.TIMESTAMP)
+    public static long clpGetTimestamp(@SqlType(StandardTypes.VARCHAR)
+    Slice jsonPath) {
+        throw new UnsupportedOperationException(
+                "CLP_GET_TIMESTAMP is a placeholder function without implementation."
+        );
+    }
+
     @ScalarFunction(value = "CLP_WILDCARD_STRING_COLUMN", deterministic = false)
     @Description(
         "Used in filter expressions to allow comparisons with any string column in the log record."

@@ -413,6 +413,19 @@ public class TestClpFilterToKql extends TestClpQueryBase {
     }
 
     @Test
+    public void testTimestampTypeMatching() {
+        SessionHolder sessionHolder = new SessionHolder(TimeZoneKey.UTC_KEY);
+        testPushDown(sessionHolder, "clpTimestamp IS NULL", null, "clpTimestamp IS NULL");
+        testPushDown(sessionHolder, "clpTimestamp IS NOT NULL", null, "clpTimestamp IS NOT NULL");
+        testPushDown(
+                sessionHolder,
+                "clpTimestamp IN (TIMESTAMP '2023-01-01 00:00:00', TIMESTAMP '2023-01-02 00:00:00')",
+                "(clpTimestamp: timestamp(\"1672531200000\", \"\\L\") OR clpTimestamp: timestamp(\"1672617600000\", \"\\L\"))",
+                null
+        );
+    }
+
+    @Test
     public void testClpWildcardUdf() {
         SessionHolder sessionHolder = new SessionHolder();
 

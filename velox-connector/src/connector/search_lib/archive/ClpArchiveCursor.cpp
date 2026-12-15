@@ -20,6 +20,7 @@
 #include "clp_s/SingleFileArchiveDefs.hpp"
 #include "clp_s/search/EvaluateTimestampIndex.hpp"
 #include "clp_s/search/ast/EmptyExpr.hpp"
+#include "clp_s/search/ast/FilterExpr.hpp"
 #include "clp_s/search/ast/SearchUtils.hpp"
 #include "clp_s/search/ast/SetTimestampLiteralPrecision.hpp"
 #include "clp_s/search/ast/TimestampLiteral.hpp"
@@ -34,6 +35,23 @@ using namespace clp_s::search;
 using namespace clp_s::search::ast;
 
 namespace facebook::velox::connector::clp::search_lib {
+namespace {
+/// Before archive format v0.5.0, clp-s stored timestamps as DateString,
+/// Integer, or Float. Since v0.5.0, it uses a dedicated Timestamp type.
+/// We retain numeric matching only for backward compatibility with older
+/// archives.
+void restrictTimestampFilters(Expression& expr) {
+  if (auto* const filter{dynamic_cast<FilterExpr*>(&expr)}) {
+    if (std::dynamic_pointer_cast<TimestampLiteral>(filter->get_operand())) {
+      filter->get_column()->set_matching_type(LiteralType::TimestampT);
+    }
+    return;
+  }
+  for (auto const& child : expr.get_op_list()) {
+    restrictTimestampFilters(dynamic_cast<Expression&>(*child));
+  }
+}
+} // namespace
 
 ClpArchiveCursor::ClpArchiveCursor(
     clp_s::InputSource inputSource,
@@ -139,10 +157,13 @@ ErrorCode ClpArchiveCursor::loadSplit() {
   auto schemaTree = archiveReader_->get_schema_tree();
   auto schemaMap = archiveReader_->get_schema_map();
 
+  auto const legacyTimestamps{archiveReader_->has_deprecated_timestamp_format()};
+  if (false == legacyTimestamps) {
+    restrictTimestampFilters(*expr_);
+  }
   auto const defaultTimestampPrecision{
-      archiveReader_->has_deprecated_timestamp_format()
-          ? TimestampLiteral::Precision::Milliseconds
-          : TimestampLiteral::Precision::Nanoseconds};
+      legacyTimestamps ? TimestampLiteral::Precision::Milliseconds
+                       : TimestampLiteral::Precision::Nanoseconds};
   SetTimestampLiteralPrecision timestampPrecisionPass{
       defaultTimestampPrecision};
   expr_ = timestampPrecisionPass.run(expr_);
@@ -198,9 +219,10 @@ ErrorCode ClpArchiveCursor::loadSplit() {
           columnDescriptor->set_matching_types(LiteralType::ArrayT);
           break;
         case ColumnType::Timestamp:
+          // Before v0.5.0, timestamp keys could be stored as ordinary numbers.
           columnDescriptor->set_matching_types(
-              LiteralType::TimestampT | LiteralType::IntegerT |
-              LiteralType::FloatT);
+              legacyTimestamps ? LiteralType::TimestampT | cIntegralTypes
+                               : LiteralType::TimestampT);
           break;
         default:
           break;
