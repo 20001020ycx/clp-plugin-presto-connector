@@ -154,8 +154,7 @@ ClpIrCursor::splitFieldsToNamesAndTypes() {
         literalType = search::ast::LiteralType::IntegerT;
         break;
       case ColumnType::String:
-        literalType = search::ast::LiteralType::VarStringT |
-            search::ast::LiteralType::ClpStringT;
+        literalType = search::ast::LiteralType::StringT;
         break;
       case ColumnType::Timestamp:
         literalType = search::ast::LiteralType::FloatT |
