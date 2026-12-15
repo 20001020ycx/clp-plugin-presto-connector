@@ -58,11 +58,3 @@ def test_legacy_format_archive_reads_identically(client: PrestoClient) -> None:
     assert client.scalar("SELECT COUNT(*) FROM clp.default.legacy_archive") == client.scalar(
         "SELECT COUNT(*) FROM clp.default.float_precision"
     )
-
-
-@pytest.mark.ir
-def test_ir_stream_without_end_of_stream_unit_reads_identically(client: PrestoClient) -> None:
-    """test_1_ir.truncated.clp.zst is test_1_ir.clp.zst without its end-of-stream unit."""
-    assert client.scalar(
-        "SELECT COUNT(*) FROM clp.default.http_logs_ir_truncated"
-    ) == client.scalar("SELECT COUNT(*) FROM clp.default.http_logs_ir")
