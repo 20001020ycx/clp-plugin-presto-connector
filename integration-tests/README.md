@@ -106,8 +106,14 @@ pair, mirroring the rows the MySQL provider reads from `column_metadata`. Such a
 typed columns. A table without one exposes the single `__json_string` column, read through the
 `CLP_GET_*` UDFs. Both access paths are covered.
 
-The list lets the fixture describe several types for one field, such as `Integer` and `Timestamp`
-for `timestamp`. A map keyed by field name could only declare one type.
+In `http_logs`, `timestamp` has a single type, so query the column directly:
+
+```sql
+SELECT timestamp FROM http_logs;
+```
+
+In `timestamps`, the schema lists `timestamp` as `Timestamp`, `Integer`, and `Float`. The table has
+no single `timestamp` column, so the example below uses `CLP_GET_TIMESTAMP`.
 
 ## Known failures
 
