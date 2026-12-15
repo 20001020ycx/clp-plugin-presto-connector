@@ -61,6 +61,7 @@ def test_predicates_through_udfs(client: PrestoClient) -> None:
 
 
 @pytest.mark.udf
+@pytest.mark.archive
 def test_timestamp_range_through_udf(client: PrestoClient) -> None:
     """A range on CLP_GET_TIMESTAMP keeps only the records whose timestamp falls inside it."""
     rows = client.run(

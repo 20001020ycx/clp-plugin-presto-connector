@@ -55,6 +55,7 @@ def test_timestamp_key_changes_stored_type(client: PrestoClient) -> None:
 
 
 @pytest.mark.udf
+@pytest.mark.archive
 @pytest.mark.pushdown
 @pytest.mark.parametrize(
     ("predicate", "expected_ids"),
@@ -78,6 +79,7 @@ def test_timestamp_filter_matches_stored_type(
 
 
 @pytest.mark.udf
+@pytest.mark.archive
 def test_udf_reads_like_typed_column(client: PrestoClient) -> None:
     """CLP_GET_TIMESTAMP projects and filters a polymorphic field like its timestamp column."""
     assert client.run("SELECT CLP_GET_TIMESTAMP('timestamp') FROM clp.default.timestamps") == (

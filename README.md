@@ -219,7 +219,7 @@ This returns the same `req-106`, `/auth/login` row. Other field-access functions
 `CLP_GET_DOUBLE`, `CLP_GET_BOOL`, `CLP_GET_TIMESTAMP`, and `CLP_GET_STRING_ARRAY`. Their field paths
 must be constant strings. `CLP_GET_JSON_STRING()` selects the full record as JSON.
 
-In clp-s archives v0.5.0 and newer, `CLP_GET_TIMESTAMP('timestamp')` returns a Presto `TIMESTAMP`
+In clp-s archive format v0.5.0 and newer, `CLP_GET_TIMESTAMP('timestamp')` returns a `TIMESTAMP`
 only when clp-s stored the field as a `Timestamp`. For example, if you compress an integer epoch
 value without a timestamp key, `CLP_GET_BIGINT('timestamp')` returns the integer and
 `CLP_GET_TIMESTAMP('timestamp')` returns `NULL`. With `--timestamp-key timestamp`, clp-s stores the

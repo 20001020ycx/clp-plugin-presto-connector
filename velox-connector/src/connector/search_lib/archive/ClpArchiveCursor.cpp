@@ -39,14 +39,14 @@ namespace {
 // CLP also compares timestamp literals with numeric fields. In archives with a
 // dedicated timestamp type, those fields project as NULL, even in filter-only scans.
 auto restrictTimestampFilters(Expression& expr) -> void {
-  if (auto* filter = dynamic_cast<FilterExpr*>(&expr)) {
+  if (auto* const filter{dynamic_cast<FilterExpr*>(&expr)}) {
     if (std::dynamic_pointer_cast<TimestampLiteral>(filter->get_operand())) {
       filter->get_column()->set_matching_type(LiteralType::TimestampT);
     }
     return;
   }
   for (auto const& child : expr.get_op_list()) {
-    restrictTimestampFilters(static_cast<Expression&>(*child));
+    restrictTimestampFilters(dynamic_cast<Expression&>(*child));
   }
 }
 } // namespace
@@ -156,7 +156,7 @@ ErrorCode ClpArchiveCursor::loadSplit() {
   auto schemaMap = archiveReader_->get_schema_map();
 
   auto const legacyTimestamps{archiveReader_->has_deprecated_timestamp_format()};
-  if (!legacyTimestamps) {
+  if (false == legacyTimestamps) {
     restrictTimestampFilters(*expr_);
   }
   auto const defaultTimestampPrecision{
