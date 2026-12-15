@@ -36,8 +36,10 @@ using namespace clp_s::search::ast;
 
 namespace facebook::velox::connector::clp::search_lib {
 namespace {
-/// By default, a filter against a timestamp literal also matches integers and
-/// floats.
+/// Before archive format v0.5.0, clp-s stored timestamps as DateString,
+/// Integer, or Float. Since v0.5.0, it uses a dedicated Timestamp type.
+/// We retain numeric matching only for backward compatibility with older
+/// archives.
 void restrictTimestampFilters(Expression& expr) {
   if (auto* const filter{dynamic_cast<FilterExpr*>(&expr)}) {
     if (std::dynamic_pointer_cast<TimestampLiteral>(filter->get_operand())) {
