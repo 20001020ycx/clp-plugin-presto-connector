@@ -71,8 +71,6 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${VELOX_TARGET_CPU_CXX_FLAGS}")
 # CLP options - only build what the plugin needs.
 set(CLP_BUILD_CLP_REGEX_UTILS OFF CACHE BOOL "Build CLP regex utils")
 set(CLP_BUILD_CLP_S_ARCHIVEWRITER OFF CACHE BOOL "Build CLP-S archive writer")
-# NOTE: CLP still finds LibArchive with this OFF, so the build image installs libarchive-devel, but
-# the plugin doesn't link it.
 set(CLP_BUILD_CLP_S_ENABLE_LIBARCHIVE OFF CACHE BOOL "Include libarchive support for clp-s")
 set(CLP_BUILD_CLP_S_FILTER OFF CACHE BOOL "Build CLP-S filter")
 set(CLP_BUILD_CLP_S_JSONCONSTRUCTOR OFF CACHE BOOL "Build CLP-S JSON constructor")
