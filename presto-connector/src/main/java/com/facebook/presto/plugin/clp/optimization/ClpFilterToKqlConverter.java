@@ -879,7 +879,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
             if (literal.getType() instanceof VarcharType) {
                 queryBuilder.append("\"").append(literalString).append("\"");
             } else {
-                queryBuilder.append(literalString);
+                queryBuilder.append(formatLiteral(literal.getType(), literalString));
             }
             queryBuilder.append(" OR ");
         }
@@ -906,7 +906,11 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
             );
         }
 
-        ClpExpression expression = node.getArguments().get(0).accept(this, null);
+        // KQL tests whether the path exists, not whether its value is a timestamp.
+        RowExpression argument = node.getArguments().get(0);
+        if (argument.getType().equals(TIMESTAMP)) { return new ClpExpression(node); }
+
+        ClpExpression expression = argument.accept(this, null);
         if (!expression.getPushDownExpression().isPresent()) { return new ClpExpression(node); }
 
         String variableName = expression.getPushDownExpression().get();

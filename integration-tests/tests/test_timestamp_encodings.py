@@ -35,6 +35,49 @@ def test_ir_timestamps(client: PrestoClient) -> None:
 
 
 @pytest.mark.udf
+@pytest.mark.archive
+def test_timestamp_key_changes_stored_type(client: PrestoClient) -> None:
+    """Only the second v0.5.1 archive was compressed with `--timestamp-key timestamp`."""
+    instant = "2025-04-30 08:50:05.125"
+    rows = client.run(
+        "SELECT id, CLP_GET_STRING('timestamp'), CLP_GET_DOUBLE('timestamp'),"
+        " CLP_GET_BIGINT('timestamp'), CLP_GET_TIMESTAMP('timestamp'), timestamp_timestamp"
+        " FROM clp.default.timestamp_evolution ORDER BY id"
+    )
+    assert rows == [
+        [1, "2025-04-30T08:50:05.125Z", None, None, None, None],
+        [2, None, 1746003005.125, None, None, None],
+        [3, None, None, 1746003005125, None, None],
+        [4, None, None, None, instant, instant],
+        [5, None, None, None, instant, instant],
+        [6, None, None, None, instant, instant],
+    ]
+
+
+@pytest.mark.udf
+@pytest.mark.pushdown
+@pytest.mark.parametrize(
+    ("predicate", "expected_ids"),
+    [
+        ("IS NULL", [1, 2, 3]),
+        ("IS NOT NULL", [4, 5, 6]),
+        ("= TIMESTAMP '2025-04-30 08:50:05.125'", [4, 5, 6]),
+        ("< TIMESTAMP '2026-01-01 00:00:00'", [4, 5, 6]),
+        ("IN (TIMESTAMP '2025-04-30 08:50:05.125', TIMESTAMP '2026-01-01 00:00:00')", [4, 5, 6]),
+    ],
+)
+def test_timestamp_filter_matches_stored_type(
+    client: PrestoClient, predicate: str, expected_ids: list[int]
+) -> None:
+    """Filtering without projecting the timestamp must still treat ordinary numbers as NULL."""
+    rows = client.run(
+        "SELECT id FROM clp.default.timestamp_evolution"
+        f" WHERE CLP_GET_TIMESTAMP('timestamp') {predicate} ORDER BY id"
+    )
+    assert [row[0] for row in rows] == expected_ids
+
+
+@pytest.mark.udf
 def test_udf_reads_like_typed_column(client: PrestoClient) -> None:
     """CLP_GET_TIMESTAMP projects and filters a polymorphic field like its timestamp column."""
     assert client.run("SELECT CLP_GET_TIMESTAMP('timestamp') FROM clp.default.timestamps") == (
