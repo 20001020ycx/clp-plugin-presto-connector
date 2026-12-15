@@ -206,7 +206,7 @@ See the [integration guide](integration-tests/README.md) for port overrides, tes
 
 You can query fields with a single SQL type directly, including nested fields such as `event.type`.
 When a field has several SQL types, use a `CLP_GET_*` function for each type you need. For example,
-the local `timestamp_evolution` table contains both integers and timestamps at the path `timestamp`:
+to read just the integers and timestamps from `timestamp` in the local `timestamp_evolution` table:
 
 ```sql
 SELECT CLP_GET_BIGINT('timestamp'), CLP_GET_TIMESTAMP('timestamp')
@@ -214,8 +214,9 @@ FROM clp.default.timestamp_evolution;
 ```
 
 Generated names such as `timestamp_bigint` and `timestamp_timestamp` are deprecated. They depend on
-which types appear in the table, while the functions use the original field path. Run `DESCRIBE` to
-see the suggested function for each generated column.
+which types appear in the table, while the functions use the original field path. `DESCRIBE` shows a
+suggested function for each generated top-level column. For nested fields, pass the full path, as in
+`CLP_GET_STRING('event.type')`.
 
 You can also use these functions when the table schema doesn't list the field. For example:
 
