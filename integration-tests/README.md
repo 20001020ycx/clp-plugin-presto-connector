@@ -106,9 +106,8 @@ pair, mirroring the rows the MySQL provider reads from `column_metadata`. Such a
 typed columns. A table without one exposes the single `__json_string` column, read through the
 `CLP_GET_*` UDFs. Both access paths are covered.
 
-The list form matters: CLP stores a field under every type it was written with, and `ClpSchemaTree`
-splits those into suffixed columns (`timestamp_bigint`, `timestamp_double`). A map keyed by field
-name could only declare one, silently misrepresenting any polymorphic field.
+The list lets the fixture describe several types for one field, such as `Integer` and `Timestamp`
+for `timestamp`. A map keyed by field name could only declare one type.
 
 ## Known failures
 
@@ -119,10 +118,11 @@ The `timestamps` table stores one instant four ways: an ISO string, a float, and
 matches only two of them -- the integer-encoded records are dropped.
 
 ```sql
-SELECT timestamp_timestamp FROM timestamps;
+SELECT CLP_GET_TIMESTAMP('timestamp') FROM timestamps;
 -- 2025-04-30 08:50:05.000, four times
 
-SELECT COUNT(*) FROM timestamps WHERE timestamp_timestamp = TIMESTAMP '2025-04-30 08:50:05';
+SELECT COUNT(*) FROM timestamps
+WHERE CLP_GET_TIMESTAMP('timestamp') = TIMESTAMP '2025-04-30 08:50:05';
 -- 2
 ```
 

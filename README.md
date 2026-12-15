@@ -204,9 +204,20 @@ See the [integration guide](integration-tests/README.md) for port overrides, tes
 
 ## Querying dynamic fields
 
-When metadata describes a field, you can use its column name directly, including nested fields such as `event.type`. A field stored under several types may appear as separate columns, such as `timestamp_bigint` and `timestamp_double`. Use `DESCRIBE clp.default.<table>` to inspect the schema.
+You can query fields with a single SQL type directly, including nested fields such as `event.type`.
+When a field has several SQL types, use a `CLP_GET_*` function for each type you need. For example,
+the local `timestamp_evolution` table contains both integers and timestamps at the path `timestamp`:
 
-You can also address a field by its path and expected type without adding it to the table schema. For example, the local environment's `multi_archive` table supports:
+```sql
+SELECT CLP_GET_BIGINT('timestamp'), CLP_GET_TIMESTAMP('timestamp')
+FROM clp.default.timestamp_evolution;
+```
+
+Generated names such as `timestamp_bigint` and `timestamp_timestamp` are deprecated. They depend on
+which types appear in the table, while the functions use the original field path. Run `DESCRIBE` to
+see the suggested function for each generated column.
+
+You can also use these functions when the table schema doesn't list the field. For example:
 
 ```sql
 SELECT CLP_GET_STRING('requestId'), CLP_GET_STRING('path')

@@ -54,20 +54,16 @@ def test_table_without_schema_file_falls_back_to_json_string(
     assert [row[0] for row in rows] == ["__json_string"]
 
 
-def test_polymorphic_field_splits_into_typed_columns(client: PrestoClient) -> None:
-    """
-    CLP stores a field under every type that it was written with, and each becomes its own column.
-
-    `ClpSchemaTree.resolvePolymorphicConflicts` adds the type as a suffix, so a `timestamp` field
-    that was written as an integer, as a float, and as a timestamp surfaces as three columns
-    rather than as one.
-    """
+def test_generated_columns_suggest_typed_accessors(client: PrestoClient) -> None:
+    """Only `timestamp` has multiple types; `id` is an ordinary column."""
     rows = client.run(
-        "SELECT column_name FROM clp.information_schema.columns"
-        " WHERE table_schema = 'default' AND table_name = 'timestamps' ORDER BY 1"
+        "SELECT column_name, comment FROM clp.information_schema.columns"
+        " WHERE table_schema = 'default' AND table_name = 'timestamp_evolution' ORDER BY 1"
     )
-    assert [row[0] for row in rows] == [
-        "timestamp_bigint",
-        "timestamp_double",
-        "timestamp_timestamp",
+    assert rows == [
+        ["id", None],
+        ["timestamp_bigint", "Deprecated. Use CLP_GET_BIGINT('timestamp')."],
+        ["timestamp_double", "Deprecated. Use CLP_GET_DOUBLE('timestamp')."],
+        ["timestamp_timestamp", "Deprecated. Use CLP_GET_TIMESTAMP('timestamp')."],
+        ["timestamp_varchar", "Deprecated. Use CLP_GET_STRING('timestamp')."],
     ]
