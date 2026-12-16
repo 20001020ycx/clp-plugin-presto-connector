@@ -77,7 +77,9 @@ public class ClpColumnHandle implements ColumnHandle {
         ColumnMetadata.Builder builder = ColumnMetadata.builder().setName(columnName).setType(
                 columnType
         );
-        if (columnName.equals(originalColumnName)) { return builder.build(); }
+        if (originalColumnName == null || columnName.equals(originalColumnName)) {
+            return builder.build();
+        }
 
         String accessor = FIELD_ACCESSORS.get(columnType);
         if (accessor != null) {
