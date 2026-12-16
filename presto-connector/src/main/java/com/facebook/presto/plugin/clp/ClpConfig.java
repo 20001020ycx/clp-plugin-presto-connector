@@ -133,10 +133,7 @@ public class ClpConfig {
     }
 
     @Config("clp.split-filter-timestamp-discovery-enabled")
-    @ConfigDescription(
-        "Whether the MYSQL split filter provider discovers timestamp split filters from the "
-                + "metadata database for tables without a configured range mapping"
-    )
+    @ConfigDescription("Discover timestamp split filters from CLP's MySQL column metadata")
     public ClpConfig setSplitFilterTimestampDiscoveryEnabled(
             boolean splitFilterTimestampDiscoveryEnabled
     ) {

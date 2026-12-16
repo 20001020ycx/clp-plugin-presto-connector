@@ -16,16 +16,15 @@ import static com.facebook.presto.plugin.clp.metadata.ClpSchemaTreeNodeType.Floa
 import static com.facebook.presto.plugin.clp.metadata.ClpSchemaTreeNodeType.Integer;
 import static com.facebook.presto.plugin.clp.metadata.ClpSchemaTreeNodeType.Timestamp;
 import static com.facebook.presto.plugin.clp.metadata.ClpSchemaTreeNodeType.VarString;
-import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.expectThrows;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -47,20 +46,15 @@ import com.facebook.presto.plugin.clp.mockdb.table.ColumnMetadataTableRows;
 import com.facebook.presto.plugin.clp.optimization.ClpFilterToKqlConverter;
 import com.facebook.presto.plugin.clp.split.ClpMySqlSplitProvider;
 import com.facebook.presto.plugin.clp.split.filter.ClpMySqlSplitFilterProvider;
-import com.facebook.presto.plugin.clp.split.filter.ClpSplitFilterConfig;
-import com.facebook.presto.plugin.clp.split.filter.ClpSplitFilterProvider;
 
-/**
- * Covers the timestamp split filters that {@link ClpMySqlSplitFilterProvider} discovers, from the
- * Presto predicate to the archives that {@link ClpMySqlSplitProvider} lists.
- */
 @Test(singleThreaded = true)
 public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
-    // 2023-01-01 00:00:00.000 UTC in epoch milliseconds
     private static final long JAN_1 = 1672531200000L;
     private static final long DAY = 86_400_000L;
 
     private static final String TIMESTAMP_COLUMN = clpTimestamp.getColumnName();
+    private static final String JAN_2_RANGE = "clpTimestamp >= TIMESTAMP '2023-01-02 00:00:00.000' "
+            + "AND clpTimestamp < TIMESTAMP '2023-01-03 00:00:00.000'";
     private static final String STABLE_KEY_TABLE = "stable_key";
     private static final String EVOLVED_KEY_TABLE = "evolved_key";
     private static final List<String> ALL_ARCHIVES = ImmutableList.of(
@@ -73,6 +67,7 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
     private final SessionHolder sessionHolder = new SessionHolder(TimeZoneKey.UTC_KEY);
     private ClpMockMetadataDatabase mockMetadataDatabase;
     private ClpMySqlSplitProvider splitProvider;
+    private ClpMySqlSplitFilterProvider filterProvider;
 
     @BeforeMethod
     public void setUp() {
@@ -81,8 +76,6 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
                 ImmutableList.of(STABLE_KEY_TABLE, EVOLVED_KEY_TABLE)
         );
 
-        // Archives that each cover one day of the timestamp key, and one compressed without a
-        // timestamp key.
         ArchivesTableRows archives = new ArchivesTableRows(
                 ALL_ARCHIVES,
                 ImmutableList.of(JAN_1, JAN_1 + DAY, JAN_1 + 2 * DAY, 0L),
@@ -95,14 +88,14 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
         mockMetadataDatabase.addColumnMetadata(
                 ImmutableMap.of(
                         STABLE_KEY_TABLE,
-                        columns(TIMESTAMP_COLUMN, Timestamp, "fare", Float),
-                        // The field was the timestamp key of some archives and a string in others
+                        columns(TIMESTAMP_COLUMN, Timestamp),
                         EVOLVED_KEY_TABLE,
-                        columns(TIMESTAMP_COLUMN, Timestamp, TIMESTAMP_COLUMN, VarString)
+                        columns(TIMESTAMP_COLUMN, Timestamp, VarString)
                 )
         );
 
         splitProvider = new ClpMySqlSplitProvider(createConfig());
+        filterProvider = new ClpMySqlSplitFilterProvider(createConfig());
     }
 
     @AfterMethod
@@ -114,39 +107,22 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
 
     @Test
     public void testStableKeyPrunesArchives() {
-        ClpMySqlSplitFilterProvider filterProvider = new ClpMySqlSplitFilterProvider(
-                createConfig()
-        );
+        assertArchives(STABLE_KEY_TABLE, JAN_2_RANGE, "jan_2", "no_timestamp");
 
-        // Half-open interval: an archive that begins at the upper bound is excluded.
         assertArchives(
-                filterProvider,
-                STABLE_KEY_TABLE,
-                "clpTimestamp >= TIMESTAMP '2023-01-02 00:00:00.000' "
-                        + "AND clpTimestamp < TIMESTAMP '2023-01-03 00:00:00.000'",
-                "jan_2",
-                "no_timestamp"
-        );
-
-        // Equality on an archive's exact first and last timestamps.
-        assertArchives(
-                filterProvider,
                 STABLE_KEY_TABLE,
                 "clpTimestamp = TIMESTAMP '2023-01-02 00:00:00.000'",
                 "jan_2",
                 "no_timestamp"
         );
         assertArchives(
-                filterProvider,
                 STABLE_KEY_TABLE,
                 "clpTimestamp = TIMESTAMP '2023-01-02 23:59:59.999'",
                 "jan_2",
                 "no_timestamp"
         );
 
-        // Inclusive bounds that touch two adjacent archives.
         assertArchives(
-                filterProvider,
                 STABLE_KEY_TABLE,
                 "clpTimestamp BETWEEN TIMESTAMP '2023-01-01 23:59:59.999' "
                         + "AND TIMESTAMP '2023-01-02 00:00:00.000'",
@@ -156,7 +132,6 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
         );
 
         assertArchives(
-                filterProvider,
                 STABLE_KEY_TABLE,
                 "clpTimestamp < TIMESTAMP '2023-01-02 00:00:00.000' "
                         + "OR clpTimestamp >= TIMESTAMP '2023-01-03 00:00:00.000'",
@@ -164,42 +139,42 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
                 "jan_3",
                 "no_timestamp"
         );
+    }
 
-        // A negation or a predicate on another column doesn't prune.
+    @Test
+    public void testPredicatesThatCannotPrune() {
         assertArchives(
-                filterProvider,
                 STABLE_KEY_TABLE,
                 "clpTimestamp <> TIMESTAMP '2023-01-02 00:00:00.000'",
                 ALL_ARCHIVES.toArray(new String[0])
         );
+        assertArchives(STABLE_KEY_TABLE, "fare > 0", ALL_ARCHIVES.toArray(new String[0]));
+    }
+
+    @Test
+    public void testNumericAccessToTimestampPathDoesNotPrune() {
+        // A typed accessor can request a numeric value at the same path as a timestamp key.
+        mockMetadataDatabase.addColumnMetadata(
+                ImmutableMap.of(STABLE_KEY_TABLE, columns("fare", Timestamp))
+        );
+        assertDiscoveredColumns(STABLE_KEY_TABLE, TIMESTAMP_COLUMN, "fare");
         assertArchives(
-                filterProvider,
                 STABLE_KEY_TABLE,
-                "fare > 0",
+                "fare BETWEEN 1 AND 2",
                 ALL_ARCHIVES.toArray(new String[0])
         );
+        assertArchives(STABLE_KEY_TABLE, "fare = 1", ALL_ARCHIVES.toArray(new String[0]));
     }
 
     @Test
     public void testColumnWithAnotherTypeIsNotDiscovered() {
-        ClpMySqlSplitFilterProvider filterProvider = new ClpMySqlSplitFilterProvider(
-                createConfig()
-        );
+        assertDiscoveredColumns(EVOLVED_KEY_TABLE);
+        assertArchives(EVOLVED_KEY_TABLE, JAN_2_RANGE, ALL_ARCHIVES.toArray(new String[0]));
 
-        assertDiscoveredColumns(filterProvider, EVOLVED_KEY_TABLE);
-        assertArchives(
-                filterProvider,
-                EVOLVED_KEY_TABLE,
-                "clpTimestamp >= TIMESTAMP '2023-01-02 00:00:00.000' "
-                        + "AND clpTimestamp < TIMESTAMP '2023-01-03 00:00:00.000'",
-                ALL_ARCHIVES.toArray(new String[0])
-        );
-
-        // After a key change, the new key is still discovered when it has no other type.
         mockMetadataDatabase.addColumnMetadata(
                 ImmutableMap.of(EVOLVED_KEY_TABLE, columns("event.time", Timestamp))
         );
-        assertDiscoveredColumns(filterProvider, EVOLVED_KEY_TABLE, "event.time");
+        assertDiscoveredColumns(EVOLVED_KEY_TABLE, "event.time");
     }
 
     @Test
@@ -210,30 +185,17 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
         mockMetadataDatabase.addColumnMetadata(
                 ImmutableMap.of("no_timestamp_column", columns("fare", Float))
         );
-        ClpMySqlSplitFilterProvider filterProvider = new ClpMySqlSplitFilterProvider(
-                createConfig()
-        );
 
-        assertDiscoveredColumns(filterProvider, "no_timestamp_column");
+        assertDiscoveredColumns("no_timestamp_column");
 
-        // A table without a column_metadata table falls back to scanning every archive.
-        assertDiscoveredColumns(filterProvider, "missing_table");
+        assertDiscoveredColumns("missing_table");
     }
 
     @Test
     public void testDiscoveryReflectsCurrentMetadata() {
-        ClpMySqlSplitFilterProvider filterProvider = new ClpMySqlSplitFilterProvider(
-                createConfig()
-        );
-        String predicate = "clpTimestamp >= TIMESTAMP '2023-01-02 00:00:00.000' "
-                + "AND clpTimestamp < TIMESTAMP '2023-01-03 00:00:00.000'";
-        ClpTableLayoutHandle layoutHandle = createLayoutHandle(
-                filterProvider,
-                STABLE_KEY_TABLE,
-                predicate
-        );
+        ClpTableLayoutHandle layoutHandle = createLayoutHandle(STABLE_KEY_TABLE, JAN_2_RANGE);
 
-        // An archive added after discovery is listed if it can match.
+        // Ingestion can finish between planning and split listing.
         mockMetadataDatabase.addSplits(
                 ImmutableMap.of(
                         STABLE_KEY_TABLE,
@@ -249,15 +211,13 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
                 ImmutableSet.of("jan_2", "late_jan_2", "no_timestamp")
         );
 
-        // Once an archive adds another type for the column, discovery stops for later scans.
         mockMetadataDatabase.addColumnMetadata(
                 ImmutableMap.of(STABLE_KEY_TABLE, columns(TIMESTAMP_COLUMN, Integer))
         );
-        assertDiscoveredColumns(filterProvider, STABLE_KEY_TABLE);
+        assertDiscoveredColumns(STABLE_KEY_TABLE);
         assertArchives(
-                filterProvider,
                 STABLE_KEY_TABLE,
-                predicate,
+                JAN_2_RANGE,
                 "jan_1",
                 "jan_2",
                 "jan_3",
@@ -278,32 +238,33 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
                             + "\"upperBound\": \"end_timestamp\"}}, \"required\": true}]}")
                             .getBytes(UTF_8)
             );
-            ClpMySqlSplitFilterProvider filterProvider = new ClpMySqlSplitFilterProvider(
+            filterProvider = new ClpMySqlSplitFilterProvider(
                     createConfig().setSplitFilterConfig(splitFilterConfig.toString())
             );
 
-            // The configured mapping is used as configured, so it doesn't keep archives without a
-            // timestamp.
-            assertDiscoveredColumns(filterProvider, STABLE_KEY_TABLE);
-            assertArchives(
-                    filterProvider,
-                    STABLE_KEY_TABLE,
-                    "clpTimestamp >= TIMESTAMP '2023-01-02 00:00:00.000' "
-                            + "AND clpTimestamp < TIMESTAMP '2023-01-03 00:00:00.000'",
-                    "jan_2"
-            );
+            assertDiscoveredColumns(STABLE_KEY_TABLE);
+            assertArchives(STABLE_KEY_TABLE, JAN_2_RANGE, "jan_2");
 
-            PrestoException exception = expectThrows(
-                    PrestoException.class,
-                    () -> filterProvider.checkContainsRequiredFilters(
-                            ImmutableSet.of(getTableScope(STABLE_KEY_TABLE)),
-                            ""
-                    )
+            filterProvider = new ClpMySqlSplitFilterProvider(
+                    createConfig().setSplitFilterConfig(splitFilterConfig.toString())
+                            .setMetadataTablePrefix("missing_")
             );
-            assertEquals(
-                    exception.getErrorCode(),
-                    CLP_MANDATORY_SPLIT_FILTER_NOT_VALID.toErrorCode()
-            );
+            assertArchives(STABLE_KEY_TABLE, JAN_2_RANGE, "jan_2");
+            for (
+                String predicate : ImmutableList.of(
+                        "fare > 0",
+                        "clpTimestamp <> TIMESTAMP '2023-01-02 00:00:00.000'"
+                )
+            ) {
+                PrestoException exception = expectThrows(
+                        PrestoException.class,
+                        () -> createLayoutHandle(STABLE_KEY_TABLE, predicate)
+                );
+                assertEquals(
+                        exception.getErrorCode(),
+                        CLP_MANDATORY_SPLIT_FILTER_NOT_VALID.toErrorCode()
+                );
+            }
         } finally {
             Files.delete(splitFilterConfig);
         }
@@ -311,13 +272,12 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
 
     @Test
     public void testDiscoveryCanBeDisabled() {
-        ClpMySqlSplitFilterProvider filterProvider = new ClpMySqlSplitFilterProvider(
+        filterProvider = new ClpMySqlSplitFilterProvider(
                 createConfig().setSplitFilterTimestampDiscoveryEnabled(false)
         );
 
-        assertDiscoveredColumns(filterProvider, STABLE_KEY_TABLE);
+        assertDiscoveredColumns(STABLE_KEY_TABLE);
         assertArchives(
-                filterProvider,
                 STABLE_KEY_TABLE,
                 "clpTimestamp = TIMESTAMP '2023-01-02 00:00:00.000'",
                 ALL_ARCHIVES.toArray(new String[0])
@@ -331,18 +291,13 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
         mockMetadataDatabase.addColumnMetadata(
                 ImmutableMap.of(STABLE_KEY_TABLE, columns(escapedColumnName, Timestamp))
         );
-        ClpMySqlSplitFilterProvider filterProvider = new ClpMySqlSplitFilterProvider(
-                createConfig()
-        );
         String tableScope = getTableScope(STABLE_KEY_TABLE);
-        List<ClpSplitFilterConfig> discoveredFilters = filterProvider.discoverSplitFilters(
-                tableScope
-        );
+        Set<String> discoveredColumns = filterProvider.discoverTimestampColumns(tableScope);
 
         assertEquals(
                 filterProvider.remapSplitFilterPushDownExpression(
                         tableScope,
-                        discoveredFilters,
+                        discoveredColumns,
                         "(\"a\\.b\" >= 5)"
                 ),
                 "((end_timestamp >= 5)) OR (begin_timestamp = 0 AND end_timestamp = 0)"
@@ -357,72 +312,53 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
         );
     }
 
-    private static ColumnMetadataTableRows columns(Object... namesAndTypes) {
-        ImmutableList.Builder<String> names = ImmutableList.builder();
-        ImmutableList.Builder<ClpSchemaTreeNodeType> types = ImmutableList.builder();
-        for (int i = 0; i < namesAndTypes.length; i += 2) {
-            names.add((String)namesAndTypes[i]);
-            types.add((ClpSchemaTreeNodeType)namesAndTypes[i + 1]);
-        }
-        return new ColumnMetadataTableRows(names.build(), types.build());
+    private static ColumnMetadataTableRows columns(String name, ClpSchemaTreeNodeType... types) {
+        return new ColumnMetadataTableRows(
+                Collections.nCopies(types.length, name),
+                ImmutableList.copyOf(types)
+        );
     }
 
     private static String getTableScope(String tableName) {
         return "clp.default." + tableName;
     }
 
-    private static void assertDiscoveredColumns(
-            ClpSplitFilterProvider filterProvider,
-            String tableName,
-            String... expectedColumnNames
-    ) {
-        Set<String> columnNames = filterProvider.discoverSplitFilters(getTableScope(tableName))
-                .stream().map(filter -> {
-                    assertFalse(filter.required);
-                    return filter.columnName;
-                }).collect(toImmutableSet());
-        assertEquals(columnNames, ImmutableSet.copyOf(expectedColumnNames));
+    private void assertDiscoveredColumns(String tableName, String... expectedColumnNames) {
+        assertEquals(
+                filterProvider.discoverTimestampColumns(getTableScope(tableName)),
+                ImmutableSet.copyOf(expectedColumnNames)
+        );
     }
 
-    private void assertArchives(
-            ClpSplitFilterProvider filterProvider,
-            String tableName,
-            String predicate,
-            String... expectedArchiveIds
-    ) {
+    private void assertArchives(String tableName, String predicate, String... expectedArchiveIds) {
         assertEquals(
-                listArchives(createLayoutHandle(filterProvider, tableName, predicate)),
+                listArchives(createLayoutHandle(tableName, predicate)),
                 ImmutableSet.copyOf(expectedArchiveIds),
                 predicate
         );
     }
 
-    /**
-     * Converts {@code predicate} as {@code ClpComputePushDown} does, discovering filters once and
-     * using them for both the conversion and the remapping.
-     */
-    private ClpTableLayoutHandle createLayoutHandle(
-            ClpSplitFilterProvider filterProvider,
-            String tableName,
-            String predicate
-    ) {
+    private ClpTableLayoutHandle createLayoutHandle(String tableName, String predicate) {
         String tableScope = getTableScope(tableName);
-        List<ClpSplitFilterConfig> discoveredFilters = filterProvider.discoverSplitFilters(
-                tableScope
-        );
+        Set<String> discoveredColumns = filterProvider.discoverTimestampColumns(tableScope);
         ClpExpression expression = getRowExpression(predicate, sessionHolder).accept(
                 new ClpFilterToKqlConverter(
                         standardFunctionResolution,
                         functionAndTypeManager,
                         variableToColumnHandleMap,
-                        filterProvider.getColumnNames(tableScope, discoveredFilters)
+                        filterProvider.getColumnNames(tableScope),
+                        discoveredColumns
                 ),
                 null
+        );
+        filterProvider.checkContainsRequiredFilters(
+                ImmutableSet.of(tableScope),
+                expression.getMetadataSqlQuery().orElse("")
         );
         Optional<String> metadataSql = expression.getMetadataSqlQuery().map(
                 sql -> filterProvider.remapSplitFilterPushDownExpression(
                         tableScope,
-                        discoveredFilters,
+                        discoveredColumns,
                         sql
                 )
         );
@@ -434,10 +370,8 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
     }
 
     private Set<String> listArchives(ClpTableLayoutHandle layoutHandle) {
-        List<String> paths = splitProvider.listSplits(layoutHandle).stream().map(ClpSplit::getPath)
-                .collect(toImmutableList());
-        return paths.stream().map(path -> path.substring(path.lastIndexOf('/') + 1)).collect(
-                toImmutableSet()
-        );
+        return splitProvider.listSplits(layoutHandle).stream().map(ClpSplit::getPath).map(
+                path -> path.substring(path.lastIndexOf('/') + 1)
+        ).collect(toImmutableSet());
     }
 }

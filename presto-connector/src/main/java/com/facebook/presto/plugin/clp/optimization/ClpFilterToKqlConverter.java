@@ -114,12 +114,14 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
     private final FunctionMetadataManager functionMetadataManager;
     private final Map<VariableReferenceExpression, ColumnHandle> assignments;
     private final Set<String> metadataFilterColumns;
+    private final Set<String> discoveredTimestampColumns;
 
     public ClpFilterToKqlConverter(
             StandardFunctionResolution standardFunctionResolution,
             FunctionMetadataManager functionMetadataManager,
             Map<VariableReferenceExpression, ColumnHandle> assignments,
-            Set<String> metadataFilterColumns
+            Set<String> metadataFilterColumns,
+            Set<String> discoveredTimestampColumns
     ) {
         this.standardFunctionResolution = requireNonNull(
                 standardFunctionResolution,
@@ -134,6 +136,16 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                 metadataFilterColumns,
                 "metadataFilterColumns is null"
         );
+        this.discoveredTimestampColumns = requireNonNull(
+                discoveredTimestampColumns,
+                "discoveredTimestampColumns is null"
+        );
+    }
+
+    private boolean hasMetadataFilter(String column, Type type) {
+        // Typed accessors can request the same path as a number, not an epoch timestamp.
+        return metadataFilterColumns.contains(column) || (TIMESTAMP.equals(type)
+                && discoveredTimestampColumns.contains(column));
     }
 
     @Override
@@ -274,7 +286,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                 variable,
                 formatLiteral(third.getType(), upperBound)
         );
-        String metadataSqlQuery = metadataFilterColumns.contains(variable) ? String.format(
+        String metadataSqlQuery = hasMetadataFilter(variable, first.getType()) ? String.format(
                 "\"%s\" >= %s AND \"%s\" <= %s",
                 variable,
                 lowerBound,
@@ -310,11 +322,8 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
         ) {
             return new ClpExpression(node);
         }
-        String notPushDownExpression = "NOT " + expression.getPushDownExpression().get();
-        // A metadata filter skips an archive when no value in it can match. Negating the filter
-        // would skip archives where some value matches, which can still hold rows that match the
-        // negated expression, so a negation has no metadata SQL query.
-        return new ClpExpression(notPushDownExpression);
+        // An archive can contain rows matching both a predicate and its negation.
+        return new ClpExpression("NOT " + expression.getPushDownExpression().get());
     }
 
     /**
@@ -484,7 +493,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                         )
                 );
             } else {
-                if (metadataFilterColumns.contains(variableName)) {
+                if (hasMetadataFilter(variableName, literalType)) {
                     metadataSqlQuery = format("\"%s\" = %s", variableName, literalString);
                 }
                 return new ClpExpression(
@@ -502,7 +511,6 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                         )
                 );
             } else {
-                // See handleNot for why a negation has no metadata SQL query.
                 return new ClpExpression(
                         format(
                                 "NOT %s: %s",
@@ -516,7 +524,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                 LOGICAL_BINARY_OPS_FILTER.contains(operator)
                         && !(literalType instanceof VarcharType)
             ) {
-                if (metadataFilterColumns.contains(variableName)) {
+                if (hasMetadataFilter(variableName, literalType)) {
                     metadataSqlQuery = format(
                             "\"%s\" %s %s",
                             variableName,

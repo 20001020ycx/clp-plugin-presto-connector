@@ -17,7 +17,6 @@ import static java.lang.String.format;
 import static java.util.Objects.requireNonNull;
 
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -42,7 +41,6 @@ import com.google.common.collect.ImmutableSet;
 import com.facebook.presto.plugin.clp.ClpExpression;
 import com.facebook.presto.plugin.clp.ClpTableHandle;
 import com.facebook.presto.plugin.clp.ClpTableLayoutHandle;
-import com.facebook.presto.plugin.clp.split.filter.ClpSplitFilterConfig;
 import com.facebook.presto.plugin.clp.split.filter.ClpSplitFilterProvider;
 
 public class ClpComputePushDown implements ConnectorPlanOptimizer {
@@ -118,7 +116,7 @@ public class ClpComputePushDown implements ConnectorPlanOptimizer {
             Map<VariableReferenceExpression, ColumnHandle> assignments = tableScanNode
                     .getAssignments();
 
-            List<ClpSplitFilterConfig> discoveredFilters = splitFilterProvider.discoverSplitFilters(
+            Set<String> discoveredColumns = splitFilterProvider.discoverTimestampColumns(
                     tableScope
             );
             ClpExpression clpExpression = filterNode.getPredicate().accept(
@@ -126,7 +124,8 @@ public class ClpComputePushDown implements ConnectorPlanOptimizer {
                             functionResolution,
                             functionManager,
                             assignments,
-                            splitFilterProvider.getColumnNames(tableScope, discoveredFilters)
+                            splitFilterProvider.getColumnNames(tableScope),
+                            discoveredColumns
                     ),
                     null
             );
@@ -146,7 +145,7 @@ public class ClpComputePushDown implements ConnectorPlanOptimizer {
                 metadataSqlQuery = Optional.of(
                         splitFilterProvider.remapSplitFilterPushDownExpression(
                                 tableScope,
-                                discoveredFilters,
+                                discoveredColumns,
                                 metadataSqlQuery.get()
                         )
                 );
