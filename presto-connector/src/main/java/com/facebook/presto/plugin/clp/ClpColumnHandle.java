@@ -11,17 +11,41 @@
  */
 package com.facebook.presto.plugin.clp;
 
+import static com.facebook.presto.common.type.BigintType.BIGINT;
+import static com.facebook.presto.common.type.BooleanType.BOOLEAN;
+import static com.facebook.presto.common.type.DoubleType.DOUBLE;
+import static com.facebook.presto.common.type.TimestampType.TIMESTAMP;
+import static com.facebook.presto.common.type.VarcharType.VARCHAR;
 import static com.google.common.base.MoreObjects.toStringHelper;
+import static java.lang.String.format;
 
+import java.util.Map;
 import java.util.Objects;
 
+import com.facebook.presto.common.type.ArrayType;
 import com.facebook.presto.common.type.Type;
 import com.facebook.presto.spi.ColumnHandle;
 import com.facebook.presto.spi.ColumnMetadata;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.google.common.collect.ImmutableMap;
 
 public class ClpColumnHandle implements ColumnHandle {
+    private static final Map<Type, String> FIELD_ACCESSORS = ImmutableMap.of(
+            BIGINT,
+            "CLP_GET_BIGINT",
+            BOOLEAN,
+            "CLP_GET_BOOL",
+            DOUBLE,
+            "CLP_GET_DOUBLE",
+            VARCHAR,
+            "CLP_GET_STRING",
+            TIMESTAMP,
+            "CLP_GET_TIMESTAMP",
+            new ArrayType(VARCHAR),
+            "CLP_GET_STRING_ARRAY"
+    );
+
     private final String columnName;
     private final String originalColumnName;
     private final Type columnType;
@@ -50,7 +74,19 @@ public class ClpColumnHandle implements ColumnHandle {
     public Type getColumnType() { return columnType; }
 
     public ColumnMetadata getColumnMetadata() {
-        return ColumnMetadata.builder().setName(columnName).setType(columnType).build();
+        ColumnMetadata.Builder builder = ColumnMetadata.builder().setName(columnName).setType(
+                columnType
+        );
+        if (originalColumnName == null || columnName.equals(originalColumnName)) {
+            return builder.build();
+        }
+
+        String accessor = FIELD_ACCESSORS.get(columnType);
+        if (accessor != null) {
+            String path = originalColumnName.replace("'", "''");
+            builder.setComment(format("Deprecated. Use %s('%s').", accessor, path));
+        }
+        return builder.build();
     }
 
     @Override
