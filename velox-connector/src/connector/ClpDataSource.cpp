@@ -104,21 +104,23 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
 
   std::string splitPath = clpSplit->path_;
   clp_s::InputSource inputSource;
+  search_lib::S3NetworkAuthOption networkAuthOption{};
   if (ClpConfig::StorageType::kFs == storageType_) {
     inputSource = clp_s::InputSource::Filesystem;
   } else if (ClpConfig::StorageType::kS3 == storageType_) {
     inputSource = clp_s::InputSource::Network;
     splitPath = s3AuthProvider_->constructS3Url(clpSplit->path_);
+    networkAuthOption = s3AuthProvider_->networkAuthOption();
   } else {
     VELOX_UNREACHABLE();
   }
 
   if (ClpConnectorSplit::SplitType::kArchive == clpSplit->type_) {
-    cursor_ =
-        std::make_unique<search_lib::ClpArchiveCursor>(inputSource, splitPath);
+    cursor_ = std::make_unique<search_lib::ClpArchiveCursor>(
+        inputSource, splitPath, std::move(networkAuthOption));
   } else if (ClpConnectorSplit::SplitType::kIr == clpSplit->type_) {
-    cursor_ =
-        std::make_unique<search_lib::ClpIrCursor>(inputSource, splitPath, true);
+    cursor_ = std::make_unique<search_lib::ClpIrCursor>(
+        inputSource, splitPath, std::move(networkAuthOption), true);
   } else {
     VELOX_UNSUPPORTED(
         "Unsupported split type: {}", static_cast<int>(clpSplit->type_));

@@ -19,9 +19,11 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "clp_s/InputConfig.hpp"
+#include "connector/search_lib/S3NetworkAuth.h"
 #include "connector/ClpConnectorSplit.h"
 
 namespace clp_s {
@@ -67,11 +69,17 @@ struct Field {
 /// while supporting projection and batch-oriented retrieval of filtered rows.
 class BaseClpCursor {
  public:
+  /// @param inputSource
+  /// @param splitPath
+  /// @param networkAuthOption How to authenticate the requests for a network
+  /// split.
   explicit BaseClpCursor(
       clp_s::InputSource inputSource,
-      std::string_view splitPath)
+      std::string_view splitPath,
+      S3NetworkAuthOption networkAuthOption)
       : errorCode_(ErrorCode::QueryNotInitialized),
         inputSource_(inputSource),
+        networkAuthOption_(std::move(networkAuthOption)),
         splitPath_(std::string(splitPath)) {}
   virtual ~BaseClpCursor() = default;
 
@@ -123,6 +131,7 @@ class BaseClpCursor {
   ErrorCode errorCode_;
   std::shared_ptr<clp_s::search::ast::Expression> expr_;
   clp_s::InputSource inputSource_;
+  S3NetworkAuthOption networkAuthOption_;
   std::vector<Field> outputColumns_;
   std::string query_;
   std::string splitPath_;

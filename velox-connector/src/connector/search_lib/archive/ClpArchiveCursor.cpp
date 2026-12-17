@@ -26,6 +26,7 @@
 #include "clp_s/search/ast/SetTimestampLiteralPrecision.hpp"
 #include "clp_s/search/ast/TimestampLiteral.hpp"
 #include "connector/ClpColumnHandle.h"
+#include "connector/search_lib/S3NetworkAuth.h"
 #include "connector/search_lib/archive/ClpArchiveCursor.h"
 #include "connector/search_lib/archive/ClpArchiveJsonStringVectorLoader.h"
 #include "connector/search_lib/archive/ClpArchiveVectorLoader.h"
@@ -56,8 +57,9 @@ void restrictTimestampFilters(Expression& expr) {
 
 ClpArchiveCursor::ClpArchiveCursor(
     clp_s::InputSource inputSource,
-    std::string_view splitPath)
-    : BaseClpCursor(inputSource, splitPath),
+    std::string_view splitPath,
+    S3NetworkAuthOption networkAuthOption)
+    : BaseClpCursor(inputSource, splitPath, std::move(networkAuthOption)),
       filteredRowIndices_(std::make_shared<std::vector<uint64_t>>()) {}
 
 ClpArchiveCursor::~ClpArchiveCursor() = default;
@@ -137,17 +139,24 @@ ClpArchiveCursor::getProjectedColumns() const {
 }
 
 ErrorCode ClpArchiveCursor::loadSplit() {
-  auto networkAuthOption = inputSource_ == InputSource::Filesystem
-      ? NetworkAuthOption{.method = AuthMethod::None}
-      : NetworkAuthOption{.method = AuthMethod::S3PresignedUrlV4};
-
-  try {
+  const auto path = get_path_object_for_raw_path(splitPath_);
+  if (InputSource::Network == inputSource_) {
+    // Keep the signed URL out of the split, archive ID and diagnostics. The
+    // pinned CLP accepts an open single-file reader, not a credential callback.
+    std::string archiveId;
+    if (!get_archive_id_from_path(path, archiveId)) {
+      throw std::runtime_error("Invalid S3 archive ID");
+    }
     archiveReader_ = std::make_shared<ArchiveReader>(
-        get_path_object_for_raw_path(splitPath_),
-        ArchiveReader::Options{.network_auth = networkAuthOption});
-  } catch (std::exception& e) {
-    VLOG(2) << "Failed to open archive file: " << e.what();
-    return ErrorCode::InternalError;
+        openS3Reader(path, networkAuthOption_), archiveId, ArchiveReader::Options{});
+  } else {
+    try {
+      archiveReader_ = std::make_shared<ArchiveReader>(
+          path, ArchiveReader::Options{});
+    } catch (std::exception& e) {
+      VLOG(2) << "Failed to open archive file: " << e.what();
+      return ErrorCode::InternalError;
+    }
   }
 
   auto timestampDict = archiveReader_->get_timestamp_dictionary();
