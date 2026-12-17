@@ -179,6 +179,7 @@ ErrorCode ClpArchiveCursor::loadSplit() {
     return ErrorCode::SchemaNotFound;
   }
 
+  // Each requested column needs its own slot, even for repeated descriptors.
   Projection projection{
       Projection::Mode::Explicit, /*allow_duplicate_columns=*/true};
   try {

@@ -28,11 +28,11 @@ void ClpQueryRunner::init(
   curMessage_ = 0;
   clear_readers();
 
-  for (size_t i{0}; i < projectedColumns_.size(); ++i) {
-    projectedColumns_[i] = nullptr;
-    for (auto const nodeId : projection_.get_matched_nodes(i)) {
+  for (size_t columnIdx{0}; columnIdx < projectedColumns_.size(); ++columnIdx) {
+    projectedColumns_[columnIdx] = nullptr;
+    for (auto const nodeId : projection_.get_matched_nodes(columnIdx)) {
       if (auto const it{columnMap.find(nodeId)}; columnMap.end() != it) {
-        projectedColumns_[i] = it->second;
+        projectedColumns_[columnIdx] = it->second;
         break;
       }
     }

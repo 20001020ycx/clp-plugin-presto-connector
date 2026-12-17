@@ -83,7 +83,7 @@ class ClpQueryRunner : public clp_s::search::QueryRunner {
  private:
   std::shared_ptr<clp_s::search::ast::Expression> expr_;
   std::shared_ptr<clp_s::SchemaTree> schemaTree_;
-  clp_s::search::Projection const projection_;
+  clp_s::search::Projection projection_;
   std::vector<clp_s::BaseColumnReader*> projectedColumns_;
 
   uint64_t curMessage_{};
