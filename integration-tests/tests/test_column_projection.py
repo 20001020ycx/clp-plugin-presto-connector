@@ -16,11 +16,15 @@ RAW_REQ_100 = (
 
 
 @pytest.mark.archive
-def test_typed_projection(client: PrestoClient) -> None:
-    """req-102's record carries no userId, so the column projects as NULL rather than empty."""
+@pytest.mark.parametrize("column", ["method", "CLP_WILDCARD_STRING_COLUMN()"])
+def test_typed_projection(client: PrestoClient, column: str) -> None:
+    """
+    Only `method` contains 'GET', so the column scan and the wildcard row scan should agree.
+    req-102 has no userId, so its userId projects as NULL.
+    """
     rows = client.run(
         "SELECT requestId, userId, method FROM clp.default.http_logs"
-        " WHERE method = 'GET' ORDER BY requestId"
+        f" WHERE {column} = 'GET' ORDER BY requestId"
     )
     assert rows == [
         ["req-100", "user201", "GET"],
@@ -42,6 +46,7 @@ def test_raw_record_is_readable(client: PrestoClient) -> None:
 
 
 @pytest.mark.archive
+@pytest.mark.udf
 def test_filtered_projection_with_full_record(client: PrestoClient) -> None:
     """CLP_GET_JSON_STRING() includes fields not projected by the query."""
     rows = client.run(

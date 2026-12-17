@@ -15,7 +15,6 @@
  */
 
 #include <glog/logging.h>
-
 #include <span>
 #include <unordered_map>
 
@@ -57,9 +56,9 @@ void restrictTimestampFilters(Expression& expr) {
   }
 }
 
-/// `SchemaReader` exposes the ordered column map only through `FilterClass::init`.
-/// Projection needs these readers even when the predicate is constant and
-/// `prepare_filter` skips filter initialization.
+/// Resolves projected readers for each schema table independently of filter
+/// preparation, which can skip reader initialization for constant predicates.
+/// `SchemaReader` only exposes its ordered column map via `FilterClass::init`.
 class ProjectedColumnResolver final : public clp_s::FilterClass {
  public:
   ProjectedColumnResolver(

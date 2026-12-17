@@ -25,6 +25,7 @@
 
 namespace clp_s {
 class ArchiveReader;
+class BaseColumnReader;
 class FilterClass;
 class SchemaReader;
 } // namespace clp_s
