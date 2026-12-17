@@ -72,17 +72,17 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${VELOX_TARGET_CPU_CXX_FLAGS}")
 set(CLP_BUILD_CLP_REGEX_UTILS OFF CACHE BOOL "Build CLP regex utils")
 set(CLP_BUILD_CLP_S_ARCHIVEWRITER OFF CACHE BOOL "Build CLP-S archive writer")
 set(CLP_BUILD_CLP_S_ENABLE_LIBARCHIVE OFF CACHE BOOL "Include libarchive support for clp-s")
-set(CLP_BUILD_CLP_S_FILTER OFF CACHE BOOL "Build CLP-S filter")
+set(CLP_BUILD_CLP_S_FILTER ON)
 set(CLP_BUILD_CLP_S_JSONCONSTRUCTOR OFF CACHE BOOL "Build CLP-S JSON constructor")
 set(CLP_BUILD_CLP_S_REDUCER_DEPENDENCIES OFF CACHE BOOL "Build CLP-S reducer dependencies")
 set(CLP_BUILD_CLP_S_SEARCH_SQL OFF CACHE BOOL "Build CLP-S search SQL")
 set(CLP_BUILD_EXECUTABLES OFF CACHE BOOL "Build CLP executables")
 set(CLP_BUILD_TESTING OFF CACHE BOOL "Build CLP tests")
 
-message(STATUS "Downloading CLP (commit: d2d6beef02ab548c96c9a2115f54f9ae97bd0fb6)")
+message(STATUS "Downloading CLP (commit: 19c2ae8c71f2bbd9ac47694ba3d3e2084a3005a8)")
 FetchContent_Declare(clp
   GIT_REPOSITORY https://github.com/y-scope/clp.git
-  GIT_TAG        d2d6beef02ab548c96c9a2115f54f9ae97bd0fb6
+  GIT_TAG        19c2ae8c71f2bbd9ac47694ba3d3e2084a3005a8
   SOURCE_SUBDIR components/core
 )
 FetchContent_MakeAvailable(clp)

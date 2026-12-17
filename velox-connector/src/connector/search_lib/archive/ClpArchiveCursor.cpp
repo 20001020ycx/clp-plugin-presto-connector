@@ -200,8 +200,7 @@ ErrorCode ClpArchiveCursor::loadSplit() {
           descriptorTokens, descriptorNamespace);
       switch (column.type) {
         case ColumnType::String:
-          columnDescriptor->set_matching_types(
-              LiteralType::ClpStringT | LiteralType::VarStringT);
+          columnDescriptor->set_matching_types(LiteralType::StringT);
           break;
         case ColumnType::Integer:
           columnDescriptor->set_matching_types(LiteralType::IntegerT);
