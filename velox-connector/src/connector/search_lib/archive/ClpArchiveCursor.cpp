@@ -16,10 +16,15 @@
 
 #include <glog/logging.h>
 
+#include <span>
+#include <unordered_map>
+
 #include "clp_s/ArchiveReader.hpp"
+#include "clp_s/SchemaReader.hpp"
 #include "clp_s/SingleFileArchiveDefs.hpp"
 #include "clp_s/search/EvaluateTimestampIndex.hpp"
 #include "clp_s/search/Projection.hpp"
+#include "clp_s/search/QueryRunner.hpp"
 #include "clp_s/search/ast/EmptyExpr.hpp"
 #include "clp_s/search/ast/FilterExpr.hpp"
 #include "clp_s/search/ast/SearchUtils.hpp"
@@ -29,7 +34,6 @@
 #include "connector/search_lib/archive/ClpArchiveCursor.h"
 #include "connector/search_lib/archive/ClpArchiveJsonStringVectorLoader.h"
 #include "connector/search_lib/archive/ClpArchiveVectorLoader.h"
-#include "connector/search_lib/archive/ClpQueryRunner.h"
 
 using namespace clp_s;
 using namespace clp_s::search;
@@ -52,6 +56,44 @@ void restrictTimestampFilters(Expression& expr) {
     restrictTimestampFilters(dynamic_cast<Expression&>(*child));
   }
 }
+
+/// `SchemaReader` exposes the ordered column map only through `FilterClass::init`.
+/// Projection needs these readers even when the predicate is constant and
+/// `prepare_filter` skips filter initialization.
+class ProjectedColumnResolver final : public clp_s::FilterClass {
+ public:
+  ProjectedColumnResolver(
+      std::span<std::vector<int32_t> const> nodeIds,
+      std::span<clp_s::BaseColumnReader*> readers)
+      : nodeIds_{nodeIds}, readers_{readers} {}
+
+  void init(
+      clp_s::SchemaReader*,
+      std::vector<clp_s::BaseColumnReader*> const&) override {}
+
+  void init(
+      clp_s::SchemaReader*,
+      std::unordered_map<int32_t, clp_s::BaseColumnReader*> const& columnMap)
+      override {
+    for (size_t i{0}; i < nodeIds_.size(); ++i) {
+      readers_[i] = nullptr;
+      for (auto const nodeId : nodeIds_[i]) {
+        if (auto const it{columnMap.find(nodeId)}; columnMap.end() != it) {
+          readers_[i] = it->second;
+          break;
+        }
+      }
+    }
+  }
+
+  bool filter(uint64_t) override {
+    return true;
+  }
+
+ private:
+  std::span<std::vector<int32_t> const> nodeIds_;
+  std::span<clp_s::BaseColumnReader*> readers_;
+};
 } // namespace
 
 ClpArchiveCursor::ClpArchiveCursor(
@@ -67,7 +109,7 @@ uint64_t ClpArchiveCursor::fetchNext(uint64_t numRows) {
   projectedColumnIndex_ = 0;
   columnIndex_ = 0;
 
-  if (ErrorCode::Success != errorCode_) {
+  if (0 == numRows || ErrorCode::Success != errorCode_) {
     return 0;
   }
 
@@ -79,31 +121,36 @@ uint64_t ClpArchiveCursor::fetchNext(uint64_t numRows) {
   }
 
   while (currentSchemaIndex_ < matchedSchemas_.size()) {
-    if (false == currentSchemaTableLoaded_) {
-      currentSchemaId_ = matchedSchemas_[currentSchemaIndex_];
-      if (EvaluatedValue::False ==
-          queryRunner_->schema_init(currentSchemaId_)) {
-        currentSchemaIndex_ += 1;
-        currentSchemaTableLoaded_ = false;
+    if (nullptr == filter_) {
+      auto const schemaId{matchedSchemas_[currentSchemaIndex_]};
+      if (EvaluatedValue::False == queryRunner_->schema_init(schemaId)) {
+        ++currentSchemaIndex_;
         errorCode_ = ErrorCode::DictionaryNotFound;
         continue;
       }
 
-      schemaReader_ =
-          &archiveReader_->read_schema_table(currentSchemaId_, false, false);
-      schemaReader_->initialize_filter_with_column_map(*queryRunner_);
-
+      schemaReader_ = &archiveReader_->read_schema_table(schemaId, false, false);
+      filter_ = &queryRunner_->prepare_filter(*schemaReader_);
+      curMessage_ = 0;
+      ProjectedColumnResolver resolver{projectedNodeIds_, projectedColumns_};
+      schemaReader_->initialize_filter_with_column_map(resolver);
       errorCode_ = ErrorCode::Success;
-      currentSchemaTableLoaded_ = true;
     }
 
-    auto rowsScanned = queryRunner_->fetchNext(numRows, filteredRowIndices_);
+    auto const firstMessage{curMessage_};
+    auto const numMessages{schemaReader_->get_num_messages()};
+    while (curMessage_ < numMessages && filteredRowIndices_->size() < numRows) {
+      if (filter_->filter(curMessage_)) {
+        filteredRowIndices_->push_back(curMessage_);
+      }
+      ++curMessage_;
+    }
     if (false == filteredRowIndices_->empty()) {
-      return rowsScanned;
+      return curMessage_ - firstMessage;
     }
 
-    currentSchemaIndex_ += 1;
-    currentSchemaTableLoaded_ = false;
+    ++currentSchemaIndex_;
+    filter_ = nullptr;
   }
 
   return 0;
@@ -117,23 +164,13 @@ VectorPtr ClpArchiveCursor::createVector(
     memory::MemoryPool* pool,
     const TypePtr& vectorType,
     size_t vectorSize) {
-  auto projectedColumns = getProjectedColumns();
   VELOX_CHECK_EQ(
-      projectedColumns.size() + jsonStringColumnIndices_.size(),
+      projectedColumns_.size() + jsonStringColumnIndices_.size(),
       outputColumns_.size(),
       "Projected columns size {} does not match fields size {}",
-      projectedColumns.size(),
+      projectedColumns_.size(),
       outputColumns_.size());
-  return createVectorHelper(pool, vectorType, vectorSize, projectedColumns);
-}
-
-const std::vector<clp_s::BaseColumnReader*>&
-ClpArchiveCursor::getProjectedColumns() const {
-  if (queryRunner_) {
-    return queryRunner_->getProjectedColumns();
-  }
-  static std::vector<clp_s::BaseColumnReader*> const kEmpty;
-  return kEmpty;
+  return createVectorHelper(pool, vectorType, vectorSize);
 }
 
 ErrorCode ClpArchiveCursor::loadSplit() {
@@ -178,8 +215,7 @@ ErrorCode ClpArchiveCursor::loadSplit() {
     return ErrorCode::SchemaNotFound;
   }
 
-  // For each projected column, the IDs of the schema tree nodes it matches.
-  std::vector<std::vector<int32_t>> projectedNodeIds;
+  projectedNodeIds_.clear();
   try {
     for (size_t i = 0; i < outputColumns_.size(); i++) {
       auto const& column = outputColumns_[i];
@@ -230,7 +266,7 @@ ErrorCode ClpArchiveCursor::loadSplit() {
       Projection columnProjection{Projection::Mode::Explicit};
       columnProjection.add_column(columnDescriptor);
       columnProjection.resolve_columns(*schemaTree);
-      auto& nodeIds = projectedNodeIds.emplace_back();
+      auto& nodeIds = projectedNodeIds_.emplace_back();
       for (auto const& node : schemaTree->get_nodes()) {
         if (columnProjection.matches_node(node.get_id())) {
           nodeIds.push_back(node.get_id());
@@ -265,12 +301,13 @@ ErrorCode ClpArchiveCursor::loadSplit() {
   }
 
   currentSchemaIndex_ = 0;
-  currentSchemaTableLoaded_ = false;
+  filter_ = nullptr;
+  projectedColumns_.resize(projectedNodeIds_.size());
 
   archiveReader_->open_packed_streams();
   currentSplitLoaded_ = true;
-  queryRunner_ = std::make_shared<ClpQueryRunner>(
-      schemaMatch_, expr_, archiveReader_, false, std::move(projectedNodeIds));
+  queryRunner_ = std::make_unique<clp_s::search::QueryRunner>(
+      schemaMatch_, expr_, archiveReader_, /*ignore_case=*/false);
   queryRunner_->global_init();
   return ErrorCode::Success;
 }
@@ -278,8 +315,7 @@ ErrorCode ClpArchiveCursor::loadSplit() {
 VectorPtr ClpArchiveCursor::createVectorHelper(
     memory::MemoryPool* pool,
     const TypePtr& vectorType,
-    size_t vectorSize,
-    const std::vector<clp_s::BaseColumnReader*>& projectedColumns) {
+    size_t vectorSize) {
   if (vectorType->kind() == TypeKind::ROW) {
     auto& rowType = vectorType->as<TypeKind::ROW>();
     const uint32_t numChildren = rowType.size();
@@ -287,8 +323,8 @@ VectorPtr ClpArchiveCursor::createVectorHelper(
     children.reserve(numChildren);
 
     for (uint32_t i = 0; i < numChildren; ++i) {
-      children.push_back(createVectorHelper(
-          pool, rowType.childAt(i), vectorSize, projectedColumns));
+      children.push_back(
+          createVectorHelper(pool, rowType.childAt(i), vectorSize));
     }
     return std::make_shared<RowVector>(
         pool, vectorType, nullptr, vectorSize, std::move(children));
@@ -309,9 +345,9 @@ VectorPtr ClpArchiveCursor::createVectorHelper(
 
   VELOX_CHECK_LT(
       projectedColumnIndex_,
-      projectedColumns.size(),
+      projectedColumns_.size(),
       "Projected column index out of bounds");
-  auto* projectedColumn = projectedColumns[projectedColumnIndex_];
+  auto* projectedColumn = projectedColumns_[projectedColumnIndex_];
   auto projectedType = outputColumns_[columnIndex_].type;
   projectedColumnIndex_++;
   columnIndex_++;

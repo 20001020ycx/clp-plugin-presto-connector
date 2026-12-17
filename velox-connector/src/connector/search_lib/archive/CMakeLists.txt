@@ -2,7 +2,6 @@ add_library(clp_connector_search_archive STATIC
         ClpArchiveCursor.cpp
         ClpArchiveVectorLoader.cpp
         ClpArchiveJsonStringVectorLoader.cpp
-        ClpQueryRunner.cpp
 )
 
 target_include_directories(clp_connector_search_archive

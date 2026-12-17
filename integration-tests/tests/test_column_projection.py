@@ -42,6 +42,16 @@ def test_raw_record_is_readable(client: PrestoClient) -> None:
 
 
 @pytest.mark.archive
+def test_filtered_projection_with_full_record(client: PrestoClient) -> None:
+    """CLP_GET_JSON_STRING() includes fields not projected by the query."""
+    rows = client.run(
+        "SELECT method, CLP_GET_JSON_STRING() FROM clp.default.http_logs"
+        " WHERE requestId = 'req-100'"
+    )
+    assert rows == [["GET", RAW_REQ_100]]
+
+
+@pytest.mark.archive
 def test_multi_archive_table_fans_out(client: PrestoClient) -> None:
     """A table of several archives yields one split each, so its rows are the sum of its parts."""
     total = client.scalar("SELECT COUNT(*) FROM clp.default.multi_archive")
