@@ -31,6 +31,17 @@ def test_typed_projection(client: PrestoClient) -> None:
     ]
 
 
+@pytest.mark.archive
+@pytest.mark.udf
+def test_unmatched_column_keeps_its_position(client: PrestoClient) -> None:
+    """No record in the archive has a hostname, so the middle column must stay NULL."""
+    rows = client.run(
+        "SELECT path, CLP_GET_STRING('hostname'), method FROM clp.default.http_logs"
+        " WHERE requestId = 'req-100'"
+    )
+    assert rows == [["/api/users/1", None, "GET"]]
+
+
 @pytest.mark.udf
 def test_raw_record_is_readable(client: PrestoClient) -> None:
     """The undecoded record is available as a column, byte-for-byte as it was compressed."""
