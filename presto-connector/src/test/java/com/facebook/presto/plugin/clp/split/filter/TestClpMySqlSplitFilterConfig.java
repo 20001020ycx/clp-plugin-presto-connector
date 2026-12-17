@@ -13,12 +13,19 @@ package com.facebook.presto.plugin.clp.split.filter;
 
 import static java.lang.String.format;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+import java.util.logging.StreamHandler;
 
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
@@ -27,6 +34,10 @@ import com.facebook.presto.plugin.clp.ClpConfig;
 
 @Test(singleThreaded = true)
 public class TestClpMySqlSplitFilterConfig {
+    private static final Logger logger = Logger.getLogger(
+            ClpMySqlSplitFilterProvider.class.getName()
+    );
+
     private String filterConfigPath;
 
     @BeforeMethod
@@ -37,6 +48,26 @@ public class TestClpMySqlSplitFilterConfig {
         }
 
         filterConfigPath = Paths.get(resource.toURI()).toAbsolutePath().toString();
+    }
+
+    @Test
+    public void testOnlyArchiveTimestampMappingWarnsOnLoad() {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        StreamHandler handler = new StreamHandler(output, new SimpleFormatter());
+        logger.addHandler(handler);
+        try {
+            new ClpMySqlSplitFilterProvider(new ClpConfig().setSplitFilterConfig(filterConfigPath));
+        } finally {
+            logger.removeHandler(handler);
+            handler.close();
+        }
+
+        String warnings = output.toString(StandardCharsets.UTF_8);
+        assertTrue(warnings.contains("clp.default.table_1"));
+        assertTrue(warnings.contains("msg.timestamp"));
+        assertTrue(warnings.contains("deprecated"));
+        assertFalse(warnings.contains("price"));
+        assertFalse(warnings.contains("file_name"));
     }
 
     @Test

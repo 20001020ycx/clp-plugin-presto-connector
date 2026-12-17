@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import com.facebook.airlift.log.Logger;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.collect.ImmutableMap;
 import com.google.inject.Inject;
@@ -30,9 +31,30 @@ import com.facebook.presto.plugin.clp.ClpConfig;
  * Implementation for the CLP package's MySQL metadata database.
  */
 public class ClpMySqlSplitFilterProvider extends ClpSplitFilterProvider {
+    private static final Logger log = Logger.get(ClpMySqlSplitFilterProvider.class);
+
     @Inject
     public ClpMySqlSplitFilterProvider(ClpConfig config) {
         super(config);
+        filterMap.forEach((scope, filters) -> {
+            for (ClpSplitFilterConfig filter : filters) {
+                if (!(filter.customOptions instanceof ClpMySqlCustomSplitFilterOptions)) {
+                    continue;
+                }
+                ClpMySqlCustomSplitFilterOptions options
+                        = (ClpMySqlCustomSplitFilterOptions)filter.customOptions;
+                if (
+                    options.rangeMapping != null && options.rangeMapping.isArchiveTimestampRange()
+                ) {
+                    log.warn(
+                            "%s: Mapping '%s' to begin_timestamp and end_timestamp is deprecated. "
+                                    + "Queries can miss rows if the bounds describe another field.",
+                            scope,
+                            filter.columnName
+                    );
+                }
+            }
+        });
     }
 
     /**
@@ -133,6 +155,11 @@ public class ClpMySqlSplitFilterProvider extends ClpSplitFilterProvider {
 
             @JsonProperty("upperBound")
             public String upperBound;
+
+            boolean isArchiveTimestampRange() {
+                return "begin_timestamp".equalsIgnoreCase(lowerBound) && "end_timestamp"
+                        .equalsIgnoreCase(upperBound);
+            }
 
             @Override
             public boolean equals(Object o) {

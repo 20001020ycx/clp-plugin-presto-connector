@@ -9,6 +9,17 @@
         "columnName": "author"
       }
   ],
+  "clp.default.custom": [
+      {
+        "columnName": "price",
+        "customOptions": {
+          "rangeMapping": {
+            "lowerBound": "min_price",
+            "upperBound": "max_price"
+          }
+        }
+      }
+  ],
   "clp.default.table_1": [
       {
         "columnName": "msg.timestamp",
