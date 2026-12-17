@@ -271,12 +271,11 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
     }
 
     @Test
-    public void testDiscoveryCanBeDisabled() {
+    public void testMissingColumnMetadataKeepsAllArchives() {
         filterProvider = new ClpMySqlSplitFilterProvider(
-                createConfig().setSplitFilterTimestampDiscoveryEnabled(false)
+                createConfig().setMetadataTablePrefix("missing_")
         );
 
-        assertDiscoveredColumns(STABLE_KEY_TABLE);
         assertArchives(
                 STABLE_KEY_TABLE,
                 "clpTimestamp = TIMESTAMP '2023-01-02 00:00:00.000'",

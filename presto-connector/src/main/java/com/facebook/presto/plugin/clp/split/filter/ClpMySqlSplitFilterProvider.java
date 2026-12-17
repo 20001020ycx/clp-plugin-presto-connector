@@ -72,8 +72,6 @@ public class ClpMySqlSplitFilterProvider extends ClpSplitFilterProvider {
 
     @Override
     public Set<String> discoverTimestampColumns(String tableScope) {
-        if (!config.isSplitFilterTimestampDiscoveryEnabled()) { return ImmutableSet.of(); }
-
         String tableName = tableScope.substring(tableScope.lastIndexOf('.') + 1);
         Set<String> columns;
         try {
