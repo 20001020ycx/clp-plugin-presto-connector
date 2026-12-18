@@ -125,7 +125,7 @@ void ClpConnectorProtocol::deserialize(
 //   [table handle]       : deserialized by deserializeClpTableHandle
 //   kqlQueryPresent      : writeBoolean
 //   [kqlQuery]           : CodecUtils.writeUtf8String, if present
-//   metadataSqlPresent   : writeBoolean
+//   metadataSqlPresent   : writeBoolean (always false for new layouts)
 //   [metadataSql]        : CodecUtils.writeUtf8String, if present
 
 void ClpConnectorProtocol::deserialize(
@@ -141,10 +141,9 @@ void ClpConnectorProtocol::deserialize(
     handle->kqlQuery = std::make_shared<String>(readUtf8String(in));
   }
 
-  // metadataFilterQuery (optional)
+  // Discard any metadata SQL sent by an older coordinator.
   if (readBoolean(in)) {
-    handle->metadataFilterQuery =
-        std::make_shared<String>(readUtf8String(in));
+    static_cast<void>(readUtf8String(in));
   }
 
   proto = handle;

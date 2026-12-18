@@ -26,6 +26,7 @@ import com.facebook.presto.common.type.TypeSignatureParameter;
 import com.facebook.presto.common.type.VarcharType;
 import com.facebook.presto.spi.SchemaTableName;
 import com.facebook.presto.spi.connector.ConnectorTransactionHandle;
+import com.google.common.primitives.Bytes;
 import org.testng.annotations.Test;
 
 import com.facebook.presto.plugin.clp.ClpColumnHandle;
@@ -147,11 +148,7 @@ public class TestClpConnectorCodecProvider {
     public void testTableLayoutHandleRoundtripWithKql() {
         ClpTableLayoutHandleCodec codec = new ClpTableLayoutHandleCodec();
         ClpTableHandle table = new ClpTableHandle(new SchemaTableName("clp", "logs"), "/data/logs");
-        ClpTableLayoutHandle original = new ClpTableLayoutHandle(
-                table,
-                Optional.of("level:ERROR"),
-                Optional.empty()
-        );
+        ClpTableLayoutHandle original = new ClpTableLayoutHandle(table, Optional.of("level:ERROR"));
         byte[] bytes = codec.serialize(original);
         ClpTableLayoutHandle deserialized = (ClpTableLayoutHandle)codec.deserialize(bytes);
 
@@ -159,24 +156,22 @@ public class TestClpConnectorCodecProvider {
         assertEquals(deserialized.getTable().getSchemaTableName().getTableName(), "logs");
         assertEquals(deserialized.getTable().getTablePath(), "/data/logs");
         assertEquals(deserialized.getKqlQuery(), Optional.of("level:ERROR"));
-        assertEquals(deserialized.getMetadataSql(), Optional.empty());
     }
 
     @Test
-    public void testTableLayoutHandleRoundtripWithMetadataSql() {
+    public void testLegacyTableLayoutCompatibility() {
         ClpTableLayoutHandleCodec codec = new ClpTableLayoutHandleCodec();
         ClpTableHandle table = new ClpTableHandle(new SchemaTableName("clp", "logs"), "/data");
-        ClpTableLayoutHandle original = new ClpTableLayoutHandle(
-                table,
-                Optional.empty(),
-                Optional.of("(end_timestamp > 100)")
-        );
-        byte[] bytes = codec.serialize(original);
-        ClpTableLayoutHandle deserialized = (ClpTableLayoutHandle)codec.deserialize(bytes);
+        ClpTableLayoutHandle layout = new ClpTableLayoutHandle(table, Optional.empty());
+        byte[] tableBytes = new ClpTableHandleCodec().serialize(table);
 
-        assertEquals(deserialized.getTable().getSchemaTableName().getSchemaName(), "clp");
-        assertEquals(deserialized.getKqlQuery(), Optional.empty());
-        assertEquals(deserialized.getMetadataSql(), Optional.of("(end_timestamp > 100)"));
+        // Older workers expect both the KQL and metadata SQL presence flags.
+        byte[] expected = Bytes.concat(tableBytes, new byte[] {0, 0});
+        assertEquals(codec.serialize(layout), expected);
+
+        // A legacy layout with no KQL and a length-prefixed SQL condition must lose the SQL.
+        byte[] legacy = Bytes.concat(tableBytes, new byte[] {0, 1, 0, 3, '1', '=', '1'});
+        assertEquals(codec.serialize(codec.deserialize(legacy)), expected);
     }
 
     @Test
