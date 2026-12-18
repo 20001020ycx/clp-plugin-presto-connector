@@ -26,7 +26,6 @@ import com.google.common.collect.ImmutableMap;
 public class ClpTableLayoutHandle implements ConnectorTableLayoutHandle {
     private final ClpTableHandle table;
     private final Optional<String> kqlQuery;
-    private final Optional<String> metadataSql;
 
     // Split listing runs on the coordinator, so the ranges aren't serialized for workers.
     private final Map<String, Range> timestampRanges;
@@ -34,27 +33,23 @@ public class ClpTableLayoutHandle implements ConnectorTableLayoutHandle {
     @JsonCreator
     public ClpTableLayoutHandle(@JsonProperty("table")
     ClpTableHandle table, @JsonProperty("kqlQuery")
-    Optional<String> kqlQuery, @JsonProperty("metadataFilterQuery")
-    Optional<String> metadataSql) {
-        this(table, kqlQuery, metadataSql, ImmutableMap.of());
+    Optional<String> kqlQuery) {
+        this(table, kqlQuery, ImmutableMap.of());
     }
 
     /**
      * @param table the table to scan
      * @param kqlQuery the KQL that CLP evaluates on each record
-     * @param metadataSql a condition on the archives table that every listed archive must satisfy
      * @param timestampRanges the range of values a matching row must have at each timestamp
      * field, keyed by the field's path in the logs
      */
     public ClpTableLayoutHandle(
             ClpTableHandle table,
             Optional<String> kqlQuery,
-            Optional<String> metadataSql,
             Map<String, Range> timestampRanges
     ) {
         this.table = table;
         this.kqlQuery = kqlQuery;
-        this.metadataSql = metadataSql;
         this.timestampRanges = ImmutableMap.copyOf(timestampRanges);
     }
 
@@ -64,9 +59,6 @@ public class ClpTableLayoutHandle implements ConnectorTableLayoutHandle {
     @JsonProperty
     public Optional<String> getKqlQuery() { return kqlQuery; }
 
-    @JsonProperty
-    public Optional<String> getMetadataSql() { return metadataSql; }
-
     public Map<String, Range> getTimestampRanges() { return timestampRanges; }
 
     @Override
@@ -75,21 +67,19 @@ public class ClpTableLayoutHandle implements ConnectorTableLayoutHandle {
         if (o == null || getClass() != o.getClass()) { return false; }
         ClpTableLayoutHandle that = (ClpTableLayoutHandle)o;
         return Objects.equals(table, that.table) && Objects.equals(kqlQuery, that.kqlQuery)
-                && Objects.equals(metadataSql, that.metadataSql) && timestampRanges.equals(
-                        that.timestampRanges
-                );
+                && timestampRanges.equals(that.timestampRanges);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(table, kqlQuery, metadataSql, timestampRanges);
+        return Objects.hash(table, kqlQuery, timestampRanges);
     }
 
     @Override
     public String toString() {
         return toStringHelper(this).add("table", table).add("kqlQuery", kqlQuery).add(
-                "metadataSql",
-                metadataSql
-        ).add("timestampRanges", timestampRanges).toString();
+                "timestampRanges",
+                timestampRanges
+        ).toString();
     }
 }

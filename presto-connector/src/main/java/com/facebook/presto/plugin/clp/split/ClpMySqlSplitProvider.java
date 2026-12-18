@@ -49,7 +49,7 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
 
     // SQL templates
     private static final String SQL_SELECT_ARCHIVES_TEMPLATE = format(
-            "SELECT `%s` FROM `%%s%%s%s` WHERE 1 = 1",
+            "SELECT `%s` FROM `%%s%%s%s`",
             ARCHIVES_TABLE_COLUMN_ID,
             ARCHIVES_TABLE_SUFFIX
     );
@@ -95,10 +95,6 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
                 tableName
         );
 
-        if (clpTableLayoutHandle.getMetadataSql().isPresent()) {
-            String metadataFilterQuery = clpTableLayoutHandle.getMetadataSql().get();
-            archivePathQuery += " AND (" + metadataFilterQuery + ")";
-        }
         try (Connection connection = getConnection()) {
             Map<String, Range> timestampRanges = clpTableLayoutHandle.getTimestampRanges();
             if (!timestampRanges.isEmpty()) {
@@ -130,9 +126,9 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
             log.warn("Database error while processing splits for %s: %s", tableName, e);
         }
 
-        ImmutableList<ClpSplit> filteredSplits = splits.build();
-        log.debug("Number of splits: %s", filteredSplits.size());
-        return filteredSplits;
+        ImmutableList<ClpSplit> result = splits.build();
+        log.debug("Number of splits: %s", result.size());
+        return result;
     }
 
     /**
@@ -211,7 +207,7 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
         // clp-s writes zero for both bounds when an archive has no timestamp range, so zeros
         // say nothing about the archive's contents.
         return format(
-                " AND ((%s) OR (`%s` = 0 AND `%s` = 0))",
+                " WHERE (%s) OR (`%s` = 0 AND `%s` = 0)",
                 overlaps,
                 ARCHIVES_TABLE_COLUMN_BEGIN_TIMESTAMP,
                 ARCHIVES_TABLE_COLUMN_END_TIMESTAMP

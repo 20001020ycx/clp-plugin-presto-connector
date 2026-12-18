@@ -404,7 +404,6 @@ public class TestClpTimestampArchiveSelection extends TestClpQueryBase {
         ClpTableLayoutHandle layoutHandle = new ClpTableLayoutHandle(
                 new ClpTableHandle(new SchemaTableName("default", table), ""),
                 Optional.empty(),
-                Optional.empty(),
                 timestampRanges
         );
         Set<String> archiveIds = splitProvider.listSplits(layoutHandle).stream().map(

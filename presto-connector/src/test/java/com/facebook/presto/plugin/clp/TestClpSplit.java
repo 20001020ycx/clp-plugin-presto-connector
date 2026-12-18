@@ -94,129 +94,22 @@ public class TestClpSplit {
     @Test
     public void testListSplits() {
         for (Map.Entry<String, ArchivesTableRows> entry : tableSplits.entrySet()) {
-            // Without metadata filters
-            compareListSplitsResult(
-                    entry,
-                    Optional.empty(),
-                    ImmutableList.of(0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
-            );
-
-            // query_begin_ts < archives_min_ts && query_end_ts > archives_max_ts
-            compareListSplitsResult(
-                    entry,
-                    Optional.of(
-                            "(end_timestamp > 1699999999999 AND begin_timestamp < 1795000000001)"
+            String tableName = entry.getKey();
+            String tablePath = ARCHIVES_STORAGE_DIRECTORY_BASE + tableName;
+            ClpTableLayoutHandle layout = new ClpTableLayoutHandle(
+                    new ClpTableHandle(
+                            new SchemaTableName(DEFAULT_SCHEMA_NAME, tableName),
+                            tablePath
                     ),
-                    ImmutableList.of(0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+                    Optional.empty()
             );
-
-            // query_begin_ts < archives_min_ts && query_end_ts > archives_min_ts && query_end_ts <
-            // archives_max_ts
-            compareListSplitsResult(
-                    entry,
-                    Optional.of(
-                            "(end_timestamp > 1699999999999 AND begin_timestamp < 1744999999999)"
-                    ),
-                    ImmutableList.of(0, 1, 2, 3, 4)
-            );
-
-            // query_end_ts < archives_min_ts
-            compareListSplitsResult(
-                    entry,
-                    Optional.of("(begin_timestamp < 1699999999999)"),
-                    ImmutableList.of()
-            );
-
-            // query_begin_ts > archives_min_ts && query_begin_ts < archives_max_ts && query_end_ts
-            // > archives_max_ts
-            compareListSplitsResult(
-                    entry,
-                    Optional.of(
-                            "(end_timestamp > 1745000000001 AND begin_timestamp < 1795000000001)"
-                    ),
-                    ImmutableList.of(5, 6, 7, 8, 9)
-            );
-
-            // query_begin_ts > archives_min_ts && query_begin_ts < archives_max_ts && query_end_ts
-            // < archives_max_ts
-            compareListSplitsResult(
-                    entry,
-                    Optional.of(
-                            "(end_timestamp > 1745000000001 AND begin_timestamp <= 1770000000000)"
-                    ),
-                    ImmutableList.of(5, 6, 7)
-            );
-
-            // query_begin_ts > archives_max_ts
-            compareListSplitsResult(
-                    entry,
-                    Optional.of("(end_timestamp > 1795000000001)"),
-                    ImmutableList.of()
-            );
-
-            // query_begin_ts = archive_min_ts
-            compareListSplitsResult(
-                    entry,
-                    Optional.of(
-                            "(end_timestamp >= 1700000000000 AND begin_timestamp <= 1700000000000)"
-                    ),
-                    ImmutableList.of(0)
-            );
-
-            // query_begin_ts = archive_max_ts
-            compareListSplitsResult(
-                    entry,
-                    Optional.of(
-                            "(end_timestamp >= 1795000000000 AND begin_timestamp <= 1795000000000)"
-                    ),
-                    ImmutableList.of(9)
-            );
-
-            // query_ts = x && x > archive_min_ts && x < archive_max_ts (non-exist)
-            compareListSplitsResult(
-                    entry,
-                    Optional.of(
-                            "(end_timestamp >= 1715000000001 AND begin_timestamp <= 1715000000001)"
-                    ),
-                    ImmutableList.of()
-            );
-
-            // query_ts = x && x > archive_min_ts && x < archive_max_ts
-            compareListSplitsResult(
-                    entry,
-                    Optional.of(
-                            "(end_timestamp >= 1715000000000 AND begin_timestamp <= 1715000000000)"
-                    ),
-                    ImmutableList.of(1)
-            );
+            List<String> expectedPaths = entry.getValue().getIds().stream().map(
+                    id -> tablePath + "/" + id
+            ).collect(toImmutableList());
+            List<String> actualPaths = clpSplitProvider.listSplits(layout).stream().map(
+                    ClpSplit::getPath
+            ).collect(toImmutableList());
+            assertEquals(actualPaths, expectedPaths);
         }
-    }
-
-    private void compareListSplitsResult(
-            Map.Entry<String, ArchivesTableRows> entry,
-            Optional<String> metadataSql,
-            List<Integer> expectedSplitIndexes
-    ) {
-        String tableName = entry.getKey();
-        String tablePath = ARCHIVES_STORAGE_DIRECTORY_BASE + tableName;
-        ClpTableLayoutHandle layoutHandle = new ClpTableLayoutHandle(
-                new ClpTableHandle(new SchemaTableName(DEFAULT_SCHEMA_NAME, tableName), tablePath),
-                Optional.empty(),
-                metadataSql
-        );
-        List<String> expectedSplitPaths = expectedSplitIndexes.stream().map(
-                expectedSplitIndex -> format(
-                        "%s/%s",
-                        tablePath,
-                        entry.getValue().getIds().get(expectedSplitIndex)
-                )
-        ).collect(toImmutableList());
-        List<ClpSplit> actualSplits = clpSplitProvider.listSplits(layoutHandle);
-        assertEquals(actualSplits.size(), expectedSplitPaths.size());
-
-        ImmutableList<String> actualSplitPaths = actualSplits.stream().map(ClpSplit::getPath)
-                .collect(toImmutableList());
-
-        assertEquals(actualSplitPaths, expectedSplitPaths);
     }
 }
