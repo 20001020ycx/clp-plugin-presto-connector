@@ -120,7 +120,7 @@ public class ClpMetadata implements ConnectorMetadata {
     ) {
         ClpTableHandle tableHandle = (ClpTableHandle)table;
         ConnectorTableLayout layout = new ConnectorTableLayout(
-                new ClpTableLayoutHandle(tableHandle, Optional.empty(), Optional.empty())
+                new ClpTableLayoutHandle(tableHandle, Optional.empty())
         );
         return new ConnectorTableLayoutResult(layout, constraint.getSummary());
     }

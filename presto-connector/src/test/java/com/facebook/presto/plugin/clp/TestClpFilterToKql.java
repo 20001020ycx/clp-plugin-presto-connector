@@ -18,13 +18,11 @@ import static org.testng.Assert.assertTrue;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 import com.facebook.presto.common.type.TimeZoneKey;
 import com.facebook.presto.spi.ColumnHandle;
 import com.facebook.presto.spi.relation.RowExpression;
 import com.facebook.presto.spi.relation.VariableReferenceExpression;
-import com.google.common.collect.ImmutableSet;
 import org.testng.annotations.Test;
 
 import com.facebook.presto.plugin.clp.optimization.ClpFilterToKqlConverter;
@@ -318,55 +316,6 @@ public class TestClpFilterToKql extends TestClpQueryBase {
     }
 
     @Test
-    public void testMetadataSqlGeneration() {
-        SessionHolder sessionHolder = new SessionHolder();
-        Set<String> testMetadataFilterColumns = ImmutableSet.of("fare");
-
-        // Normal case
-        testPushDown(
-                sessionHolder,
-                "(fare > 0 AND city.Name like 'b%')",
-                "(fare > 0 AND city.Name: \"b*\")",
-                "(\"fare\" > 0)",
-                testMetadataFilterColumns
-        );
-
-        // With BETWEEN
-        testPushDown(
-                sessionHolder,
-                "((fare BETWEEN 0 AND 5) AND city.Name like 'b%')",
-                "(fare >= 0 AND fare <= 5 AND city.Name: \"b*\")",
-                "(\"fare\" >= 0 AND \"fare\" <= 5)",
-                testMetadataFilterColumns
-        );
-
-        // The cases of that the metadata filter column exist but cannot be push down
-        testPushDown(
-                sessionHolder,
-                "(fare > 0 OR city.Name like 'b%')",
-                "(fare > 0 OR city.Name: \"b*\")",
-                null,
-                testMetadataFilterColumns
-        );
-        testPushDown(
-                sessionHolder,
-                "(fare > 0 AND city.Name like 'b%') OR city.Region.Id = 1",
-                "((fare > 0 AND city.Name: \"b*\") OR city.Region.Id: 1)",
-                null,
-                testMetadataFilterColumns
-        );
-
-        // Complicated case
-        testPushDown(
-                sessionHolder,
-                "fare = 0 AND (city.Name like 'b%' OR city.Region.Id = 1)",
-                "(fare: 0 AND (city.Name: \"b*\" OR city.Region.Id: 1))",
-                "(\"fare\" = 0)",
-                testMetadataFilterColumns
-        );
-    }
-
-    @Test
     public void testTimestampPushDown() {
         // Use UTC to ensure stable epoch-ms values regardless of local timezone
         SessionHolder sessionHolder = new SessionHolder(TimeZoneKey.UTC_KEY);
@@ -491,32 +440,11 @@ public class TestClpFilterToKql extends TestClpQueryBase {
             String expectedKql,
             String expectedRemaining
     ) {
-        ClpExpression clpExpression = tryPushDown(sql, sessionHolder, ImmutableSet.of());
+        ClpExpression clpExpression = tryPushDown(sql, sessionHolder);
         testFilter(clpExpression, expectedKql, expectedRemaining, sessionHolder);
     }
 
-    private void testPushDown(
-            SessionHolder sessionHolder,
-            String sql,
-            String expectedKql,
-            String expectedMetadataSqlQuery,
-            Set<String> metadataFilterColumns
-    ) {
-        ClpExpression clpExpression = tryPushDown(sql, sessionHolder, metadataFilterColumns);
-        testFilter(clpExpression, expectedKql, null, sessionHolder);
-        if (expectedMetadataSqlQuery != null) {
-            assertTrue(clpExpression.getMetadataSqlQuery().isPresent());
-            assertEquals(clpExpression.getMetadataSqlQuery().get(), expectedMetadataSqlQuery);
-        } else {
-            assertFalse(clpExpression.getMetadataSqlQuery().isPresent());
-        }
-    }
-
-    private ClpExpression tryPushDown(
-            String sqlExpression,
-            SessionHolder sessionHolder,
-            Set<String> metadataFilterColumns
-    ) {
+    private ClpExpression tryPushDown(String sqlExpression, SessionHolder sessionHolder) {
         RowExpression pushDownExpression = getRowExpression(sqlExpression, sessionHolder);
         Map<VariableReferenceExpression, ColumnHandle> assignments = new HashMap<>(
                 variableToColumnHandleMap
@@ -525,8 +453,7 @@ public class TestClpFilterToKql extends TestClpQueryBase {
                 new ClpFilterToKqlConverter(
                         standardFunctionResolution,
                         functionAndTypeManager,
-                        assignments,
-                        metadataFilterColumns
+                        assignments
                 ),
                 null
         );
