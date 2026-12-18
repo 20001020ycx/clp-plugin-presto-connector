@@ -45,6 +45,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import com.facebook.presto.Session;
+import com.facebook.presto.common.predicate.Range;
 import com.facebook.presto.common.transaction.TransactionId;
 import com.facebook.presto.common.type.ArrayType;
 import com.facebook.presto.cost.PlanNodeStatsEstimate;
@@ -67,6 +68,7 @@ import com.facebook.presto.sql.planner.assertions.PlanAssert;
 import com.facebook.presto.sql.planner.assertions.PlanMatchPattern;
 import com.facebook.presto.sql.planner.assertions.SymbolAliases;
 import com.facebook.presto.sql.relational.FunctionResolution;
+import com.facebook.presto.sql.relational.RowExpressionDomainTranslator;
 import com.facebook.presto.sql.tree.SymbolReference;
 import com.facebook.presto.testing.LocalQueryRunner;
 import com.google.common.collect.ImmutableList;
@@ -172,7 +174,8 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
         );
         ClpComputePushDown optimizer = new ClpComputePushDown(
                 functionAndTypeManager,
-                functionResolution
+                functionResolution,
+                new RowExpressionDomainTranslator(localQueryRunner.getMetadata())
         );
         optimizedPlan = optimizer.optimize(
                 optimizedPlan,
@@ -197,7 +200,14 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
                                                 Optional.of(
                                                         "(((user_id: 0 AND fare < 50.0) AND (city: \"SF\" AND isHoliday: true)) AND ((ts >= timestamp(\"1672531200000\", \"\\L\"))))"
                                                 ),
-                                                Optional.empty()
+                                                Optional.empty(),
+                                                ImmutableMap.of(
+                                                        "ts",
+                                                        Range.greaterThanOrEqual(
+                                                                TIMESTAMP,
+                                                                1672531200000L
+                                                        )
+                                                )
                                         ),
                                         ImmutableSet.of(
                                                 city,
@@ -238,7 +248,8 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
         );
         ClpComputePushDown optimizer = new ClpComputePushDown(
                 functionAndTypeManager,
-                functionResolution
+                functionResolution,
+                new RowExpressionDomainTranslator(localQueryRunner.getMetadata())
         );
         optimizedPlan = optimizer.optimize(
                 optimizedPlan,
@@ -313,7 +324,8 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
         );
         ClpComputePushDown optimizer = new ClpComputePushDown(
                 functionAndTypeManager,
-                functionResolution
+                functionResolution,
+                new RowExpressionDomainTranslator(localQueryRunner.getMetadata())
         );
         optimizedPlan = optimizer.optimize(
                 optimizedPlan,
@@ -377,7 +389,8 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
         );
         ClpComputePushDown optimizer = new ClpComputePushDown(
                 functionAndTypeManager,
-                functionResolution
+                functionResolution,
+                new RowExpressionDomainTranslator(localQueryRunner.getMetadata())
         );
         optimizedPlan = optimizer.optimize(
                 optimizedPlan,
