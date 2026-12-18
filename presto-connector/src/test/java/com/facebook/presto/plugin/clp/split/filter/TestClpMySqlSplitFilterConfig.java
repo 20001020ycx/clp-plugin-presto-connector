@@ -64,6 +64,7 @@ public class TestClpMySqlSplitFilterConfig {
 
         String warnings = output.toString(StandardCharsets.UTF_8);
         assertTrue(warnings.contains("clp.default.table_1"));
+        assertTrue(warnings.contains("clp.default.custom: Mapping 'msg.timestamp'"));
         assertTrue(warnings.contains("msg.timestamp"));
         assertTrue(warnings.contains("deprecated"));
         assertFalse(warnings.contains("price"));

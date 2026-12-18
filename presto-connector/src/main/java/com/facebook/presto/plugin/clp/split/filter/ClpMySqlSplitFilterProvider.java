@@ -157,8 +157,18 @@ public class ClpMySqlSplitFilterProvider extends ClpSplitFilterProvider {
             public String upperBound;
 
             boolean isArchiveTimestampRange() {
-                return "begin_timestamp".equalsIgnoreCase(lowerBound) && "end_timestamp"
-                        .equalsIgnoreCase(upperBound);
+                return matchesColumn(lowerBound, "begin_timestamp") && matchesColumn(
+                        upperBound,
+                        "end_timestamp"
+                );
+            }
+
+            private static boolean matchesColumn(String bound, String column) {
+                if (bound == null) { return false; }
+                // The configured SQL identifier can include a table qualifier and quotes.
+                String name = bound.substring(bound.lastIndexOf('.') + 1).trim();
+                return column.equalsIgnoreCase(name) || ("`" + column + "`").equalsIgnoreCase(name)
+                        || ("\"" + column + "\"").equalsIgnoreCase(name);
             }
 
             @Override

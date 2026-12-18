@@ -18,6 +18,15 @@
             "upperBound": "max_price"
           }
         }
+      },
+      {
+        "columnName": "msg.timestamp",
+        "customOptions": {
+          "rangeMapping": {
+            "lowerBound": "`clp_custom_archives`.`begin_timestamp`",
+            "upperBound": "`end_timestamp`"
+          }
+        }
       }
   ],
   "clp.default.table_1": [
