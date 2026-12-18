@@ -22,8 +22,10 @@ import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.expectThrows;
 
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -35,6 +37,7 @@ import com.facebook.presto.spi.SchemaTableName;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.io.Resources;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
@@ -178,6 +181,30 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
     }
 
     @Test
+    public void testTimestampKeyHistory() {
+        String table = "key_history";
+        mockMetadataDatabase.addTableToDatasetsTableIfNotExist(ImmutableList.of(table));
+        mockMetadataDatabase.addColumnMetadata(
+                ImmutableMap.of(table, columns("timestamp", Integer))
+        );
+        assertDiscoveredColumns(table);
+
+        mockMetadataDatabase.addColumnMetadata(
+                ImmutableMap.of(table, columns("timestamp", Timestamp))
+        );
+        assertDiscoveredColumns(table);
+
+        mockMetadataDatabase.addColumnMetadata(
+                ImmutableMap.of(table, columns("time.ingest", Timestamp))
+        );
+        assertDiscoveredColumns(table, "time.ingest");
+
+        // The next archives omit time.ingest rather than storing it as ordinary data.
+        mockMetadataDatabase.addColumnMetadata(ImmutableMap.of(table, columns("ts", Timestamp)));
+        assertDiscoveredColumns(table, "time.ingest", "ts");
+    }
+
+    @Test
     public void testTablesWithoutDiscoverableColumns() {
         mockMetadataDatabase.addTableToDatasetsTableIfNotExist(
                 ImmutableList.of("no_timestamp_column")
@@ -227,46 +254,88 @@ public class TestClpTimestampSplitFilterDiscovery extends TestClpQueryBase {
     }
 
     @Test
-    public void testConfiguredMappingTakesPrecedence() throws IOException {
-        Path splitFilterConfig = Files.createTempFile("split-filter", ".json");
+    public void testCustomRangeMappingDisablesDiscovery() throws URISyntaxException {
+        String table = "custom";
+        mockMetadataDatabase.addTableToDatasetsTableIfNotExist(ImmutableList.of(table));
+        mockMetadataDatabase.addColumnMetadata(
+                ImmutableMap.of(table, columns(TIMESTAMP_COLUMN, Timestamp))
+        );
+        assertDiscoveredColumns(table, TIMESTAMP_COLUMN);
+
+        Path config = Paths.get(Resources.getResource("test-mysql-split-filter.json").toURI());
+        filterProvider = new ClpMySqlSplitFilterProvider(
+                createConfig().setSplitFilterConfig(config.toString())
+        );
+        assertDiscoveredColumns(table);
+    }
+
+    @Test
+    public void testNoFallbackToConfiguredTimestampBounds() throws IOException {
+        filterProvider = withTimestampMapping(createConfig(), "fare", false);
+        assertArchives(
+                STABLE_KEY_TABLE,
+                "fare BETWEEN 1 AND 2",
+                ALL_ARCHIVES.toArray(new String[0])
+        );
+        assertArchives(STABLE_KEY_TABLE, JAN_2_RANGE, "jan_2", "no_timestamp");
+
+        filterProvider = withTimestampMapping(createConfig(), TIMESTAMP_COLUMN, false);
+        assertArchives(EVOLVED_KEY_TABLE, JAN_2_RANGE, ALL_ARCHIVES.toArray(new String[0]));
+
+        filterProvider = withTimestampMapping(
+                createConfig().setMetadataTablePrefix("missing_"),
+                TIMESTAMP_COLUMN,
+                false
+        );
+        assertArchives(STABLE_KEY_TABLE, JAN_2_RANGE, ALL_ARCHIVES.toArray(new String[0]));
+    }
+
+    @Test
+    public void testRequiredTimestampNeedsUsableBounds() throws IOException {
+        filterProvider = withTimestampMapping(createConfig(), TIMESTAMP_COLUMN, true);
+        assertArchives(STABLE_KEY_TABLE, JAN_2_RANGE, "jan_2", "no_timestamp");
+        assertRequiredFilterRejected(STABLE_KEY_TABLE, "fare > 0");
+        assertRequiredFilterRejected(
+                STABLE_KEY_TABLE,
+                "clpTimestamp <> TIMESTAMP '2023-01-02 00:00:00.000'"
+        );
+        assertRequiredFilterRejected(EVOLVED_KEY_TABLE, JAN_2_RANGE);
+
+        filterProvider = withTimestampMapping(
+                createConfig().setMetadataTablePrefix("missing_"),
+                TIMESTAMP_COLUMN,
+                true
+        );
+        assertRequiredFilterRejected(STABLE_KEY_TABLE, JAN_2_RANGE);
+
+        // A range on clpTimestamp must not satisfy a required filter on a different path.
+        filterProvider = withTimestampMapping(createConfig(), "Timestamp", true);
+        assertRequiredFilterRejected(STABLE_KEY_TABLE, JAN_2_RANGE);
+    }
+
+    private void assertRequiredFilterRejected(String table, String predicate) {
+        PrestoException exception = expectThrows(
+                PrestoException.class,
+                () -> createLayoutHandle(table, predicate)
+        );
+        assertEquals(exception.getErrorCode(), CLP_MANDATORY_SPLIT_FILTER_NOT_VALID.toErrorCode());
+    }
+
+    private static ClpMySqlSplitFilterProvider withTimestampMapping(
+            ClpConfig config,
+            String column,
+            boolean required
+    )
+            throws IOException {
+        Path path = Files.createTempFile("split-filter", ".json");
         try {
-            Files.write(
-                    splitFilterConfig,
-                    ("{\"clp.default.stable_key\": [{\"columnName\": \"clpTimestamp\", "
-                            + "\"customOptions\": {\"rangeMapping\": {"
-                            + "\"lowerBound\": \"begin_timestamp\", "
-                            + "\"upperBound\": \"end_timestamp\"}}, \"required\": true}]}")
-                            .getBytes(UTF_8)
-            );
-            filterProvider = new ClpMySqlSplitFilterProvider(
-                    createConfig().setSplitFilterConfig(splitFilterConfig.toString())
-            );
-
-            assertDiscoveredColumns(STABLE_KEY_TABLE);
-            assertArchives(STABLE_KEY_TABLE, JAN_2_RANGE, "jan_2");
-
-            filterProvider = new ClpMySqlSplitFilterProvider(
-                    createConfig().setSplitFilterConfig(splitFilterConfig.toString())
-                            .setMetadataTablePrefix("missing_")
-            );
-            assertArchives(STABLE_KEY_TABLE, JAN_2_RANGE, "jan_2");
-            for (
-                String predicate : ImmutableList.of(
-                        "fare > 0",
-                        "clpTimestamp <> TIMESTAMP '2023-01-02 00:00:00.000'"
-                )
-            ) {
-                PrestoException exception = expectThrows(
-                        PrestoException.class,
-                        () -> createLayoutHandle(STABLE_KEY_TABLE, predicate)
-                );
-                assertEquals(
-                        exception.getErrorCode(),
-                        CLP_MANDATORY_SPLIT_FILTER_NOT_VALID.toErrorCode()
-                );
-            }
+            String json = "{\"clp.default\": [{\"columnName\": \"" + column + "\", "
+                    + "\"customOptions\": {\"rangeMapping\": {\"lowerBound\": \"begin_timestamp\", "
+                    + "\"upperBound\": \"end_timestamp\"}}, \"required\": " + required + "}]}";
+            Files.write(path, json.getBytes(UTF_8));
+            return new ClpMySqlSplitFilterProvider(config.setSplitFilterConfig(path.toString()));
         } finally {
-            Files.delete(splitFilterConfig);
+            Files.delete(path);
         }
     }
 

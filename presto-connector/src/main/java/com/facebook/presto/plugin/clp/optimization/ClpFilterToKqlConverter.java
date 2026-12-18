@@ -322,7 +322,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
         ) {
             return new ClpExpression(node);
         }
-        // An archive can contain rows matching both a predicate and its negation.
+        // Keep NOT and <> in KQL only. An archive can contain rows on both sides of a predicate.
         return new ClpExpression("NOT " + expression.getPushDownExpression().get());
     }
 

@@ -92,7 +92,12 @@ public abstract class ClpSplitFilterProvider {
 
     /**
      * Rewrites the metadata predicate using the configured mappings and the timestamp columns
-     * discovered for this scan.
+     * discovered for this scan. For a given column, table mappings override schema mappings,
+     * which override catalog mappings.
+     *
+     * @param scope the filter scope, in the form {@code catalog[.schema][.table]}
+     * @param discoveredColumns timestamp fields eligible for this scan
+     * @param pushDownExpression the metadata predicate before range mapping
      */
     public abstract String remapSplitFilterPushDownExpression(
             String scope,
@@ -115,7 +120,7 @@ public abstract class ClpSplitFilterProvider {
         ImmutableList.Builder<String> notFoundListBuilder = ImmutableList.builder();
         for (String tableScope : tableScopeSet) {
             for (String columnName : getRequiredColumnNames(tableScope)) {
-                if (!splitFilterPushDownExpression.contains(columnName)) {
+                if (!splitFilterPushDownExpression.contains("\"" + columnName + "\"")) {
                     hasRequiredSplitFilterColumns = false;
                     notFoundListBuilder.add(columnName);
                 }

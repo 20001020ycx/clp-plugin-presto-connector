@@ -26,12 +26,12 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import java.util.regex.Pattern;
 
 import com.facebook.airlift.log.Logger;
@@ -61,8 +61,7 @@ public class ClpMySqlSplitFilterProvider extends ClpSplitFilterProvider {
     private static final Logger log = Logger.get(ClpMySqlSplitFilterProvider.class);
 
     private final ClpConfig config;
-
-    private final ConcurrentMap<String, String> lastDiscoveryWarning = new ConcurrentHashMap<>();
+    private final Set<String> failedLookups = ConcurrentHashMap.newKeySet();
 
     @Inject
     public ClpMySqlSplitFilterProvider(ClpConfig config) {
@@ -71,31 +70,43 @@ public class ClpMySqlSplitFilterProvider extends ClpSplitFilterProvider {
     }
 
     @Override
-    public Set<String> discoverTimestampColumns(String tableScope) {
-        String tableName = tableScope.substring(tableScope.lastIndexOf('.') + 1);
-        Set<String> columns;
-        try {
-            columns = findTimestampColumns(tableName);
-        } catch (SQLException e) {
-            warnOnce(tableScope, "Cannot discover timestamp columns: " + e.getMessage());
-            return ImmutableSet.of();
-        }
+    public Set<String> getColumnNames(String scope) {
+        // A configured timestamp key may have changed. Only discovery can authorize using the
+        // archive bounds, even when the column is required or the metadata lookup fails.
+        Set<String> columns = new HashSet<>(super.getColumnNames(scope));
+        getConfiguredMappings(scope).forEach((column, mapping) -> {
+            if (mapping.isArchiveTimestampRange()) {
+                columns.remove(column);
+            }
+        });
+        return columns;
+    }
 
-        Set<String> configured = getConfiguredMappings(tableScope).keySet();
-        if (!configured.isEmpty() && !configured.equals(columns)) {
-            warnOnce(
-                    tableScope,
-                    format(
-                            "Using configured range mappings for %s; discovered timestamp columns: %s",
-                            configured,
-                            columns
-                    )
-            );
+    @Override
+    public Set<String> discoverTimestampColumns(String tableScope) {
+        // Tables with custom range mappings use their own metadata schema.
+        for (
+            ClpMySqlCustomSplitFilterOptions.RangeMapping mapping : getConfiguredMappings(
+                    tableScope
+            ).values()
+        ) {
+            if (!mapping.isArchiveTimestampRange()) { return ImmutableSet.of(); }
+        }
+        String tableName = tableScope.substring(tableScope.lastIndexOf('.') + 1);
+        try {
+            Set<String> columns = findTimestampColumns(tableName);
+            failedLookups.remove(tableScope);
+            return columns;
+        } catch (SQLException e) {
+            if (failedLookups.add(tableScope)) {
+                log.warn(
+                        "Cannot discover timestamp columns for %s: %s",
+                        tableScope,
+                        e.getMessage()
+                );
+            }
             return ImmutableSet.of();
         }
-        lastDiscoveryWarning.remove(tableScope);
-        log.debug("Timestamp columns for %s: %s", tableScope, columns);
-        return configured.isEmpty() ? columns : ImmutableSet.of();
     }
 
     @Override
@@ -104,11 +115,16 @@ public class ClpMySqlSplitFilterProvider extends ClpSplitFilterProvider {
             Set<String> discoveredColumns,
             String pushDownExpression
     ) {
-        Map<String, ClpMySqlCustomSplitFilterOptions.RangeMapping> mappings = getConfiguredMappings(
-                scope
-        );
-        if (discoveredColumns.isEmpty()) { return remapRanges(pushDownExpression, mappings); }
+        if (discoveredColumns.isEmpty()) {
+            Map<String, ClpMySqlCustomSplitFilterOptions.RangeMapping> mappings
+                    = getConfiguredMappings(scope);
+            mappings.values().removeIf(
+                    ClpMySqlCustomSplitFilterOptions.RangeMapping::isArchiveTimestampRange
+            );
+            return remapRanges(pushDownExpression, mappings);
+        }
 
+        Map<String, ClpMySqlCustomSplitFilterOptions.RangeMapping> mappings = new HashMap<>();
         ClpMySqlCustomSplitFilterOptions.RangeMapping bounds
                 = new ClpMySqlCustomSplitFilterOptions.RangeMapping();
         bounds.lowerBound = ARCHIVES_TABLE_COLUMN_BEGIN_TIMESTAMP;
@@ -222,12 +238,6 @@ public class ClpMySqlSplitFilterProvider extends ClpSplitFilterProvider {
         return columns.build();
     }
 
-    private void warnOnce(String tableScope, String warning) {
-        if (!warning.equals(lastDiscoveryWarning.put(tableScope, warning))) {
-            log.warn("%s: %s", tableScope, warning);
-        }
-    }
-
     /**
      * Custom options:
      * <ul>
@@ -251,6 +261,21 @@ public class ClpMySqlSplitFilterProvider extends ClpSplitFilterProvider {
 
             @JsonProperty("upperBound")
             public String upperBound;
+
+            boolean isArchiveTimestampRange() {
+                return matchesColumn(lowerBound, "begin_timestamp") && matchesColumn(
+                        upperBound,
+                        "end_timestamp"
+                );
+            }
+
+            private static boolean matchesColumn(String bound, String column) {
+                if (bound == null) { return false; }
+                // The configured SQL identifier can include a table qualifier and quotes.
+                String name = bound.substring(bound.lastIndexOf('.') + 1).trim();
+                return column.equalsIgnoreCase(name) || ("`" + column + "`").equalsIgnoreCase(name)
+                        || ("\"" + column + "\"").equalsIgnoreCase(name);
+            }
 
             @Override
             public boolean equals(Object o) {

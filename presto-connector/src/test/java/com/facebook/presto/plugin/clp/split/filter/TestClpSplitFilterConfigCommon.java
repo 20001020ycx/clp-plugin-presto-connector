@@ -77,11 +77,12 @@ public class TestClpSplitFilterConfigCommon {
         assertEquals(ImmutableSet.of("level"), catalogFilterNames);
         Set<String> schemaFilterNames = filterProvider.getColumnNames("clp.default");
         assertEquals(ImmutableSet.of("level", "author"), schemaFilterNames);
-        Set<String> tableFilterNames = filterProvider.getColumnNames("clp.default.table_1");
         assertEquals(
-                ImmutableSet.of("level", "author", "msg.timestamp", "file_name"),
-                tableFilterNames
+                filterProvider.getColumnNames("clp.default.custom"),
+                ImmutableSet.of("level", "author", "price")
         );
+        Set<String> tableFilterNames = filterProvider.getColumnNames("clp.default.table_1");
+        assertEquals(ImmutableSet.of("level", "author", "file_name"), tableFilterNames);
     }
 
     @Test
