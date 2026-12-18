@@ -93,8 +93,7 @@ public class ClpComputePushDown implements ConnectorPlanOptimizer {
 
                 ClpTableLayoutHandle layoutHandle = new ClpTableLayoutHandle(
                         clpTableHandle,
-                        kqlQuery,
-                        Optional.empty()
+                        kqlQuery
                 );
                 TableHandle newTableHandle = new TableHandle(
                         tableHandle.getConnectorId(),

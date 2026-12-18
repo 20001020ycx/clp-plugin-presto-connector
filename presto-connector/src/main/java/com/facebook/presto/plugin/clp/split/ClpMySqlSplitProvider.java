@@ -39,7 +39,7 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
 
     // SQL templates
     private static final String SQL_SELECT_ARCHIVES_TEMPLATE = format(
-            "SELECT `%s` FROM `%%s%%s%s` WHERE 1 = 1",
+            "SELECT `%s` FROM `%%s%%s%s`",
             ARCHIVES_TABLE_COLUMN_ID,
             ARCHIVES_TABLE_SUFFIX
     );
@@ -71,10 +71,6 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
                 tableName
         );
 
-        if (clpTableLayoutHandle.getMetadataSql().isPresent()) {
-            String metadataFilterQuery = clpTableLayoutHandle.getMetadataSql().get();
-            archivePathQuery += " AND (" + metadataFilterQuery + ")";
-        }
         log.debug("Query for archive: %s", archivePathQuery);
 
         try (Connection connection = getConnection()) {
@@ -95,9 +91,9 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
             log.warn("Database error while processing splits for %s: %s", tableName, e);
         }
 
-        ImmutableList<ClpSplit> filteredSplits = splits.build();
-        log.debug("Number of splits: %s", filteredSplits.size());
-        return filteredSplits;
+        ImmutableList<ClpSplit> result = splits.build();
+        log.debug("Number of splits: %s", result.size());
+        return result;
     }
 
     private Connection getConnection() throws SQLException {

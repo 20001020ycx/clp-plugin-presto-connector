@@ -196,8 +196,7 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
                                                 table,
                                                 Optional.of(
                                                         "(((user_id: 0 AND fare < 50.0) AND (city: \"SF\" AND isHoliday: true)) AND ((ts >= timestamp(\"1672531200000\", \"\\L\"))))"
-                                                ),
-                                                Optional.empty()
+                                                )
                                         ),
                                         ImmutableSet.of(
                                                 city,
@@ -271,11 +270,7 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
                                         PlanMatchPattern.expression("city.Name")
                                 ),
                                 ClpTableScanMatcher.clpTableScanPattern(
-                                        new ClpTableLayoutHandle(
-                                                table,
-                                                Optional.empty(),
-                                                Optional.empty()
-                                        ),
+                                        new ClpTableLayoutHandle(table, Optional.empty()),
                                         ImmutableSet.of(
                                                 new ClpColumnHandle("user_id", BIGINT),
                                                 new ClpColumnHandle("fare", DOUBLE),
@@ -340,8 +335,7 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
                                         ClpTableScanMatcher.clpTableScanPattern(
                                                 new ClpTableLayoutHandle(
                                                         table,
-                                                        Optional.of("(user_id: 0)"),
-                                                        Optional.empty()
+                                                        Optional.of("(user_id: 0)")
                                                 ),
                                                 ImmutableSet.of(
                                                         new ClpColumnHandle("city.Name", VARCHAR),
@@ -398,11 +392,7 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
                                         PlanMatchPattern.expression(JSON_STRING_PLACEHOLDER)
                                 ),
                                 ClpTableScanMatcher.clpTableScanPattern(
-                                        new ClpTableLayoutHandle(
-                                                table,
-                                                Optional.of("user_id: 0"),
-                                                Optional.empty()
-                                        ),
+                                        new ClpTableLayoutHandle(table, Optional.of("user_id: 0")),
                                         ImmutableSet.of(
                                                 fare,
                                                 new ClpColumnHandle("user_id", BIGINT),
