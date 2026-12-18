@@ -66,16 +66,8 @@ import com.facebook.presto.plugin.clp.ClpColumnHandle;
 import com.facebook.presto.plugin.clp.ClpExpression;
 
 /**
- * A translator to translate Presto {@link RowExpression}s into:
- * <ul>
- * <li>KQL (Kibana Query Language) filters used to push down supported filters to the CLP
- * engine.</li>
- * <li>SQL filters used for filtering splits in CLP's metadata database.</li>
- * </ul>
- * This class implements the {@link RowExpressionVisitor} interface and recursively walks Presto
- * filter expressions, attempting to convert supported expressions into corresponding KQL filter
- * strings and SQL filter strings for metadata filtering. Any part of the expression that cannot be
- * translated to KQL is preserved as a "remaining expression" for potential fallback processing.
+ * Translates supported Presto {@link RowExpression}s to KQL and preserves unsupported
+ * expressions for Presto to evaluate.
  * <p>
  * </p>
  * Supported translations for KQL include:
@@ -91,14 +83,6 @@ import com.facebook.presto.plugin.clp.ClpExpression;
  * <li>Logical operators AND, OR, and NOT.</li>
  * <li><code>CLP_GET_*</code> UDFs.</li>
  * </ul>
- * <p>
- * </p>
- * Supported translations for SQL include:
- * <ul>
- * <li>Comparisons between variables and constants (e.g., =, !=, <, >, <=, >=).</li>
- * <li>Dereferencing fields from row-typed variables.</li>
- * <li>Logical operators AND, OR, and NOT.</li>
- * </ul>
  */
 public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpression, Void> {
     private static final Set<OperatorType> LOGICAL_BINARY_OPS_FILTER = ImmutableSet.of(
@@ -113,13 +97,11 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
     private final StandardFunctionResolution standardFunctionResolution;
     private final FunctionMetadataManager functionMetadataManager;
     private final Map<VariableReferenceExpression, ColumnHandle> assignments;
-    private final Set<String> metadataFilterColumns;
 
     public ClpFilterToKqlConverter(
             StandardFunctionResolution standardFunctionResolution,
             FunctionMetadataManager functionMetadataManager,
-            Map<VariableReferenceExpression, ColumnHandle> assignments,
-            Set<String> metadataFilterColumns
+            Map<VariableReferenceExpression, ColumnHandle> assignments
     ) {
         this.standardFunctionResolution = requireNonNull(
                 standardFunctionResolution,
@@ -130,10 +112,6 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                 "function metadata manager is null"
         );
         this.assignments = requireNonNull(assignments, "assignments is null");
-        this.metadataFilterColumns = requireNonNull(
-                metadataFilterColumns,
-                "metadataFilterColumns is null"
-        );
     }
 
     @Override
@@ -274,14 +252,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                 variable,
                 formatLiteral(third.getType(), upperBound)
         );
-        String metadataSqlQuery = metadataFilterColumns.contains(variable) ? String.format(
-                "\"%s\" >= %s AND \"%s\" <= %s",
-                variable,
-                lowerBound,
-                variable,
-                upperBound
-        ) : null;
-        return new ClpExpression(kql, metadataSqlQuery);
+        return new ClpExpression(kql);
     }
 
     /**
@@ -310,15 +281,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
         ) {
             return new ClpExpression(node);
         }
-        String notPushDownExpression = "NOT " + expression.getPushDownExpression().get();
-        if (expression.getMetadataSqlQuery().isPresent()) {
-            return new ClpExpression(
-                    notPushDownExpression,
-                    "NOT " + expression.getMetadataSqlQuery()
-            );
-        } else {
-            return new ClpExpression(notPushDownExpression);
-        }
+        return new ClpExpression("NOT " + expression.getPushDownExpression().get());
     }
 
     /**
@@ -477,7 +440,6 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
             Type literalType,
             RowExpression originalNode
     ) {
-        String metadataSqlQuery = null;
         if (operator.equals(EQUAL)) {
             if (literalType instanceof VarcharType) {
                 return new ClpExpression(
@@ -488,12 +450,8 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                         )
                 );
             } else {
-                if (metadataFilterColumns.contains(variableName)) {
-                    metadataSqlQuery = format("\"%s\" = %s", variableName, literalString);
-                }
                 return new ClpExpression(
-                        format("%s: %s", variableName, formatLiteral(literalType, literalString)),
-                        metadataSqlQuery
+                        format("%s: %s", variableName, formatLiteral(literalType, literalString))
                 );
             }
         } else if (operator.equals(NOT_EQUAL)) {
@@ -506,16 +464,12 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                         )
                 );
             } else {
-                if (metadataFilterColumns.contains(variableName)) {
-                    metadataSqlQuery = format("NOT \"%s\" = %s", variableName, literalString);
-                }
                 return new ClpExpression(
                         format(
                                 "NOT %s: %s",
                                 variableName,
                                 formatLiteral(literalType, literalString)
-                        ),
-                        metadataSqlQuery
+                        )
                 );
             }
         } else
@@ -523,22 +477,13 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                 LOGICAL_BINARY_OPS_FILTER.contains(operator)
                         && !(literalType instanceof VarcharType)
             ) {
-                if (metadataFilterColumns.contains(variableName)) {
-                    metadataSqlQuery = format(
-                            "\"%s\" %s %s",
-                            variableName,
-                            operator.getOperator(),
-                            literalString
-                    );
-                }
                 return new ClpExpression(
                         format(
                                 "%s %s %s",
                                 variableName,
                                 operator.getOperator(),
                                 formatLiteral(literalType, literalString)
-                        ),
-                        metadataSqlQuery
+                        )
                 );
             }
         return new ClpExpression(originalNode);
@@ -739,12 +684,9 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
      * @return a ClpExpression containing the KQL query and any remaining sub-expressions
      */
     private ClpExpression handleAnd(SpecialFormExpression node) {
-        StringBuilder metadataQueryBuilder = new StringBuilder();
-        metadataQueryBuilder.append("(");
         StringBuilder queryBuilder = new StringBuilder();
         queryBuilder.append("(");
         List<RowExpression> remainingExpressions = new ArrayList<>();
-        boolean hasMetadataSql = false;
         boolean hasPushDownExpression = false;
         for (RowExpression argument : node.getArguments()) {
             ClpExpression expression = argument.accept(this, null);
@@ -752,11 +694,6 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                 hasPushDownExpression = true;
                 queryBuilder.append(expression.getPushDownExpression().get());
                 queryBuilder.append(" AND ");
-                if (expression.getMetadataSqlQuery().isPresent()) {
-                    hasMetadataSql = true;
-                    metadataQueryBuilder.append(expression.getMetadataSqlQuery().get());
-                    metadataQueryBuilder.append(" AND ");
-                }
             }
             if (expression.getRemainingExpression().isPresent()) {
                 remainingExpressions.add(expression.getRemainingExpression().get());
@@ -768,19 +705,11 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
             if (remainingExpressions.size() == 1) {
                 return new ClpExpression(
                         queryBuilder.substring(0, queryBuilder.length() - 5) + ")",
-                        hasMetadataSql ? metadataQueryBuilder.substring(
-                                0,
-                                metadataQueryBuilder.length() - 5
-                        ) + ")" : null,
                         remainingExpressions.get(0)
                 );
             } else {
                 return new ClpExpression(
                         queryBuilder.substring(0, queryBuilder.length() - 5) + ")",
-                        hasMetadataSql ? metadataQueryBuilder.substring(
-                                0,
-                                metadataQueryBuilder.length() - 5
-                        ) + ")" : null,
                         new SpecialFormExpression(
                                 node.getSourceLocation(),
                                 AND,
@@ -791,13 +720,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
             }
         }
         // Remove the last " AND " from the query
-        return new ClpExpression(
-                queryBuilder.substring(0, queryBuilder.length() - 5) + ")",
-                hasMetadataSql ? metadataQueryBuilder.substring(
-                        0,
-                        metadataQueryBuilder.length() - 5
-                ) + ")" : null
-        );
+        return new ClpExpression(queryBuilder.substring(0, queryBuilder.length() - 5) + ")");
     }
 
     /**
@@ -815,17 +738,11 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
      * expression if it couldn't be fully translated
      */
     private ClpExpression handleOr(SpecialFormExpression node) {
-        StringBuilder metadataQueryBuilder = new StringBuilder();
-        metadataQueryBuilder.append("(");
         StringBuilder queryBuilder = new StringBuilder();
         queryBuilder.append("(");
         boolean allPushedDown = true;
-        boolean hasAllMetadataSql = true;
         for (RowExpression argument : node.getArguments()) {
             ClpExpression expression = argument.accept(this, null);
-            // Note: It is possible in the future that an expression cannot be pushed down as a KQL
-            // query, but can be
-            // pushed down as a metadata SQL query.
             if (
                 expression.getRemainingExpression().isPresent() || !expression
                         .getPushDownExpression().isPresent()
@@ -835,22 +752,10 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
             }
             queryBuilder.append(expression.getPushDownExpression().get());
             queryBuilder.append(" OR ");
-            if (hasAllMetadataSql && expression.getMetadataSqlQuery().isPresent()) {
-                metadataQueryBuilder.append(expression.getMetadataSqlQuery().get());
-                metadataQueryBuilder.append(" OR ");
-            } else {
-                hasAllMetadataSql = false;
-            }
         }
         if (allPushedDown) {
             // Remove the last " OR " from the query
-            return new ClpExpression(
-                    queryBuilder.substring(0, queryBuilder.length() - 4) + ")",
-                    hasAllMetadataSql ? metadataQueryBuilder.substring(
-                            0,
-                            metadataQueryBuilder.length() - 4
-                    ) + ")" : null
-            );
+            return new ClpExpression(queryBuilder.substring(0, queryBuilder.length() - 4) + ")");
         }
         return new ClpExpression(node);
     }
@@ -879,7 +784,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
             if (literal.getType() instanceof VarcharType) {
                 queryBuilder.append("\"").append(literalString).append("\"");
             } else {
-                queryBuilder.append(literalString);
+                queryBuilder.append(formatLiteral(literal.getType(), literalString));
             }
             queryBuilder.append(" OR ");
         }
@@ -906,7 +811,11 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
             );
         }
 
-        ClpExpression expression = node.getArguments().get(0).accept(this, null);
+        // KQL tests whether the path exists, not whether its value is a timestamp.
+        RowExpression argument = node.getArguments().get(0);
+        if (argument.getType().equals(TIMESTAMP)) { return new ClpExpression(node); }
+
+        ClpExpression expression = argument.accept(this, null);
         if (!expression.getPushDownExpression().isPresent()) { return new ClpExpression(node); }
 
         String variableName = expression.getPushDownExpression().get();

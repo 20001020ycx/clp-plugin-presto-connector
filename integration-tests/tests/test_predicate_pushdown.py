@@ -49,6 +49,28 @@ def test_nested_predicates(client: PrestoClient, table: str) -> None:
     assert rows == [["storage", "disk_usage"]]
 
 
+@pytest.mark.archive
+def test_negated_like_over_mixed_string_types(client: PrestoClient) -> None:
+    """
+    A NOT LIKE ANDed with an OR of LIKEs filters a column stored both as a ClpString and as a
+    VarString.
+
+    `line` is a ClpString in records that contain a space and a VarString in records that don't.
+    `'% [%'` contains a space, so it can match only ClpString values, while `'%Exception%'` and
+    `'%BlockPlacementPolicy%'` can match either type.
+    """
+    rows = client.run(
+        "SELECT line FROM clp.default.mixed_string_types"
+        " WHERE (line LIKE '% [%' OR line LIKE '%Exception%')"
+        " AND line NOT LIKE '%BlockPlacementPolicy%'"
+    )
+    assert sorted(rows) == [
+        ["ERROR IOException while reading a block"],
+        ["INFO [main] Starting the name node"],
+        ["java.lang.IllegalStateException"],
+    ]
+
+
 @pytest.mark.udf
 def test_predicates_through_udfs(client: PrestoClient) -> None:
     """Runs the same predicate through the CLP_GET_* UDFs, so that both access paths are covered."""
@@ -58,6 +80,28 @@ def test_predicates_through_udfs(client: PrestoClient) -> None:
         " WHERE CLP_GET_STRING('method') = 'POST' AND CLP_GET_BIGINT('status') = 200"
     )
     assert rows == [["req-106", "/auth/login"]]
+
+
+@pytest.mark.udf
+@pytest.mark.archive
+def test_timestamp_range_through_udf(client: PrestoClient) -> None:
+    """
+    A range on CLP_GET_TIMESTAMP keeps only the records whose timestamp falls inside it.
+
+    req-103 falls exactly on the excluded upper bound.
+    """
+    rows = client.run(
+        "SELECT CLP_GET_STRING('requestId'), CLP_GET_TIMESTAMP('timestamp')"
+        " FROM clp.default.multi_archive"
+        " WHERE CLP_GET_TIMESTAMP('timestamp') >= TIMESTAMP '2025-04-30 08:45:00'"
+        " AND CLP_GET_TIMESTAMP('timestamp') < TIMESTAMP '2025-04-30 08:45:15'"
+        " ORDER BY 2"
+    )
+    assert rows == [
+        ["req-100", "2025-04-30 08:45:00.000"],
+        ["req-101", "2025-04-30 08:45:05.000"],
+        ["req-102", "2025-04-30 08:45:10.000"],
+    ]
 
 
 def test_array_field(client: PrestoClient) -> None:

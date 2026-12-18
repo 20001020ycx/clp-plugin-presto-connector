@@ -14,6 +14,7 @@ package com.facebook.presto.plugin.clp;
 import static com.facebook.presto.common.Utils.checkState;
 import static com.facebook.presto.common.type.BigintType.BIGINT;
 import static com.facebook.presto.common.type.DoubleType.DOUBLE;
+import static com.facebook.presto.common.type.TimestampType.TIMESTAMP;
 import static com.facebook.presto.common.type.VarcharType.VARCHAR;
 import static com.facebook.presto.metadata.FunctionExtractor.extractFunctions;
 import static com.facebook.presto.plugin.clp.ClpMetadataDbSetUp.ARCHIVES_STORAGE_DIRECTORY_BASE;
@@ -78,8 +79,6 @@ import org.testng.annotations.Test;
 
 import com.facebook.presto.plugin.clp.optimization.ClpComputePushDown;
 import com.facebook.presto.plugin.clp.optimization.ClpUdfRewriter;
-import com.facebook.presto.plugin.clp.split.filter.ClpMySqlSplitFilterProvider;
-import com.facebook.presto.plugin.clp.split.filter.ClpSplitFilterProvider;
 
 @Test(singleThreaded = true)
 public class TestClpUdfRewriter extends TestClpQueryBase {
@@ -93,7 +92,6 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
     private LocalQueryRunner localQueryRunner;
     private FunctionAndTypeManager functionAndTypeManager;
     private FunctionResolution functionResolution;
-    private ClpSplitFilterProvider splitFilterProvider;
     private PlanNodeIdAllocator planNodeIdAllocator;
     private VariableAllocator variableAllocator;
 
@@ -140,7 +138,6 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
         functionResolution = new FunctionResolution(
                 functionAndTypeManager.getFunctionAndTypeResolver()
         );
-        splitFilterProvider = new ClpMySqlSplitFilterProvider(new ClpConfig());
         planNodeIdAllocator = new PlanNodeIdAllocator();
         variableAllocator = new VariableAllocator();
     }
@@ -162,7 +159,8 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
         Plan plan = localQueryRunner.createPlan(
                 session,
                 "SELECT * FROM test WHERE CLP_GET_BIGINT('user_id') = 0 AND CLP_GET_DOUBLE('fare') < 50.0 AND CLP_GET_STRING('city') = 'SF' AND "
-                        + "CLP_GET_BOOL('isHoliday') = true AND cardinality(CLP_GET_STRING_ARRAY('tags')) > 0 AND LOWER(city.Name) = 'beijing'",
+                        + "CLP_GET_BOOL('isHoliday') = true AND cardinality(CLP_GET_STRING_ARRAY('tags')) > 0 AND LOWER(city.Name) = 'beijing' AND "
+                        + "CLP_GET_TIMESTAMP('ts') >= TIMESTAMP '2023-01-01 00:00:00'",
                 WarningCollector.NOOP
         );
         ClpUdfRewriter udfRewriter = new ClpUdfRewriter(functionAndTypeManager);
@@ -174,8 +172,7 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
         );
         ClpComputePushDown optimizer = new ClpComputePushDown(
                 functionAndTypeManager,
-                functionResolution,
-                splitFilterProvider
+                functionResolution
         );
         optimizedPlan = optimizer.optimize(
                 optimizedPlan,
@@ -198,7 +195,7 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
                                         new ClpTableLayoutHandle(
                                                 table,
                                                 Optional.of(
-                                                        "(((user_id: 0 AND fare < 50.0) AND (city: \"SF\" AND isHoliday: true)))"
+                                                        "(((user_id: 0 AND fare < 50.0) AND (city: \"SF\" AND isHoliday: true)) AND ((ts >= timestamp(\"1672531200000\", \"\\L\"))))"
                                                 ),
                                                 Optional.empty()
                                         ),
@@ -208,7 +205,8 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
                                                 isHoliday,
                                                 new ClpColumnHandle("user_id", BIGINT),
                                                 new ClpColumnHandle("city", VARCHAR),
-                                                new ClpColumnHandle("tags", new ArrayType(VARCHAR))
+                                                new ClpColumnHandle("tags", new ArrayType(VARCHAR)),
+                                                new ClpColumnHandle("ts", TIMESTAMP)
                                         )
                                 )
                         )
@@ -227,7 +225,8 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
         Plan plan = localQueryRunner.createPlan(
                 session,
                 "SELECT CLP_GET_BIGINT('user_id'), CLP_GET_DOUBLE('fare'), CLP_GET_STRING('user'), "
-                        + "CLP_GET_BOOL('isHoliday'), CLP_GET_STRING_ARRAY('tags'), city.Name FROM test",
+                        + "CLP_GET_BOOL('isHoliday'), CLP_GET_STRING_ARRAY('tags'), CLP_GET_TIMESTAMP('ts'), "
+                        + "city.Name FROM test",
                 WarningCollector.NOOP
         );
         ClpUdfRewriter udfRewriter = new ClpUdfRewriter(functionAndTypeManager);
@@ -239,8 +238,7 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
         );
         ClpComputePushDown optimizer = new ClpComputePushDown(
                 functionAndTypeManager,
-                functionResolution,
-                splitFilterProvider
+                functionResolution
         );
         optimizedPlan = optimizer.optimize(
                 optimizedPlan,
@@ -267,6 +265,8 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
                                         PlanMatchPattern.expression("is_uxholiday"),
                                         "clp_get_string_array",
                                         PlanMatchPattern.expression("tags"),
+                                        "clp_get_timestamp",
+                                        PlanMatchPattern.expression("ts"),
                                         "expr",
                                         PlanMatchPattern.expression("city.Name")
                                 ),
@@ -282,6 +282,7 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
                                                 new ClpColumnHandle("user", VARCHAR),
                                                 isHoliday,
                                                 new ClpColumnHandle("tags", new ArrayType(VARCHAR)),
+                                                new ClpColumnHandle("ts", TIMESTAMP),
                                                 city
                                         )
                                 )
@@ -312,8 +313,7 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
         );
         ClpComputePushDown optimizer = new ClpComputePushDown(
                 functionAndTypeManager,
-                functionResolution,
-                splitFilterProvider
+                functionResolution
         );
         optimizedPlan = optimizer.optimize(
                 optimizedPlan,
@@ -377,8 +377,7 @@ public class TestClpUdfRewriter extends TestClpQueryBase {
         );
         ClpComputePushDown optimizer = new ClpComputePushDown(
                 functionAndTypeManager,
-                functionResolution,
-                splitFilterProvider
+                functionResolution
         );
         optimizedPlan = optimizer.optimize(
                 optimizedPlan,

@@ -1,0 +1,7 @@
+[
+  {"name": "id", "type": "Integer"},
+  {"name": "timestamp", "type": "VarString"},
+  {"name": "timestamp", "type": "Float"},
+  {"name": "timestamp", "type": "Integer"},
+  {"name": "timestamp", "type": "Timestamp"}
+]

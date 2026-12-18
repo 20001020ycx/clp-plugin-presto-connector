@@ -104,6 +104,26 @@ public class TestClpMetadata {
     }
 
     @Test
+    public void testOriginalColumnWithTypeSuffixIsNotDeprecated() {
+        ClpColumnHandle column = new ClpColumnHandle("status_bigint", BIGINT);
+        assertEquals(column.getColumnMetadata().getComment(), Optional.empty());
+    }
+
+    @Test
+    public void testAccessorSuggestionsQuoteFieldNames() {
+        ClpColumnHandle flag = new ClpColumnHandle("it's_boolean", "it's", BOOLEAN);
+        ClpColumnHandle array = new ClpColumnHandle("it's_array", "it's", new ArrayType(VARCHAR));
+        assertEquals(
+                flag.getColumnMetadata().getComment(),
+                Optional.of("Deprecated. Use CLP_GET_BOOL('it''s').")
+        );
+        assertEquals(
+                array.getColumnMetadata().getComment(),
+                Optional.of("Deprecated. Use CLP_GET_STRING_ARRAY('it''s').")
+        );
+    }
+
+    @Test
     public void testGetTableMetadata() {
         ClpTableHandle clpTableHandle = (ClpTableHandle)metadata.getTableHandle(
                 SESSION,
@@ -112,16 +132,16 @@ public class TestClpMetadata {
         ConnectorTableMetadata tableMetadata = metadata.getTableMetadata(SESSION, clpTableHandle);
         ImmutableSet<ColumnMetadata> columnMetadata = ImmutableSet.<ColumnMetadata>builder().add(
                 ColumnMetadata.builder().setName("a_bigint").setType(BIGINT).setNullable(true)
-                        .build()
+                        .setComment("Deprecated. Use CLP_GET_BIGINT('a').").build()
         ).add(
                 ColumnMetadata.builder().setName("a_varchar").setType(VARCHAR).setNullable(true)
-                        .build()
+                        .setComment("Deprecated. Use CLP_GET_STRING('a').").build()
         ).add(
                 ColumnMetadata.builder().setName("b_double").setType(DOUBLE).setNullable(true)
-                        .build()
+                        .setComment("Deprecated. Use CLP_GET_DOUBLE('b').").build()
         ).add(
                 ColumnMetadata.builder().setName("b_varchar").setType(VARCHAR).setNullable(true)
-                        .build()
+                        .setComment("Deprecated. Use CLP_GET_STRING('b').").build()
         ).add(
                 ColumnMetadata.builder().setName("c").setType(
                         RowType.from(

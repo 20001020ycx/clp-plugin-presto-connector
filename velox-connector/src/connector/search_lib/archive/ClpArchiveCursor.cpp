@@ -19,7 +19,9 @@
 #include "clp_s/ArchiveReader.hpp"
 #include "clp_s/SingleFileArchiveDefs.hpp"
 #include "clp_s/search/EvaluateTimestampIndex.hpp"
+#include "clp_s/search/Projection.hpp"
 #include "clp_s/search/ast/EmptyExpr.hpp"
+#include "clp_s/search/ast/FilterExpr.hpp"
 #include "clp_s/search/ast/SearchUtils.hpp"
 #include "clp_s/search/ast/SetTimestampLiteralPrecision.hpp"
 #include "clp_s/search/ast/TimestampLiteral.hpp"
@@ -34,19 +36,31 @@ using namespace clp_s::search;
 using namespace clp_s::search::ast;
 
 namespace facebook::velox::connector::clp::search_lib {
+namespace {
+/// Before archive format v0.5.0, clp-s stored timestamps as DateString,
+/// Integer, or Float. Since v0.5.0, it uses a dedicated Timestamp type.
+/// We retain numeric matching only for backward compatibility with older
+/// archives.
+void restrictTimestampFilters(Expression& expr) {
+  if (auto* const filter{dynamic_cast<FilterExpr*>(&expr)}) {
+    if (std::dynamic_pointer_cast<TimestampLiteral>(filter->get_operand())) {
+      filter->get_column()->set_matching_type(LiteralType::TimestampT);
+    }
+    return;
+  }
+  for (auto const& child : expr.get_op_list()) {
+    restrictTimestampFilters(dynamic_cast<Expression&>(*child));
+  }
+}
+} // namespace
 
 ClpArchiveCursor::ClpArchiveCursor(
     clp_s::InputSource inputSource,
     std::string_view splitPath)
     : BaseClpCursor(inputSource, splitPath),
-      archiveReader_(std::make_shared<ArchiveReader>()),
       filteredRowIndices_(std::make_shared<std::vector<uint64_t>>()) {}
 
-ClpArchiveCursor::~ClpArchiveCursor() {
-  if (currentSplitLoaded_) {
-    archiveReader_->close();
-  }
-}
+ClpArchiveCursor::~ClpArchiveCursor() = default;
 
 uint64_t ClpArchiveCursor::fetchNext(uint64_t numRows) {
   filteredRowIndices_->clear();
@@ -77,7 +91,7 @@ uint64_t ClpArchiveCursor::fetchNext(uint64_t numRows) {
 
       schemaReader_ =
           &archiveReader_->read_schema_table(currentSchemaId_, false, false);
-      schemaReader_->initialize_filter_with_column_map(queryRunner_.get());
+      schemaReader_->initialize_filter_with_column_map(*queryRunner_);
 
       errorCode_ = ErrorCode::Success;
       currentSchemaTableLoaded_ = true;
@@ -128,8 +142,9 @@ ErrorCode ClpArchiveCursor::loadSplit() {
       : NetworkAuthOption{.method = AuthMethod::S3PresignedUrlV4};
 
   try {
-    archiveReader_->open(
-        get_path_object_for_raw_path(splitPath_), networkAuthOption);
+    archiveReader_ = std::make_shared<ArchiveReader>(
+        get_path_object_for_raw_path(splitPath_),
+        ArchiveReader::Options{.network_auth = networkAuthOption});
   } catch (std::exception& e) {
     VLOG(2) << "Failed to open archive file: " << e.what();
     return ErrorCode::InternalError;
@@ -137,12 +152,14 @@ ErrorCode ClpArchiveCursor::loadSplit() {
 
   auto timestampDict = archiveReader_->get_timestamp_dictionary();
   auto schemaTree = archiveReader_->get_schema_tree();
-  auto schemaMap = archiveReader_->get_schema_map();
 
+  auto const legacyTimestamps{archiveReader_->has_deprecated_timestamp_format()};
+  if (false == legacyTimestamps) {
+    restrictTimestampFilters(*expr_);
+  }
   auto const defaultTimestampPrecision{
-      archiveReader_->has_deprecated_timestamp_format()
-          ? TimestampLiteral::Precision::Milliseconds
-          : TimestampLiteral::Precision::Nanoseconds};
+      legacyTimestamps ? TimestampLiteral::Precision::Milliseconds
+                       : TimestampLiteral::Precision::Nanoseconds};
   SetTimestampLiteralPrecision timestampPrecisionPass{
       defaultTimestampPrecision};
   expr_ = timestampPrecisionPass.run(expr_);
@@ -153,15 +170,16 @@ ErrorCode ClpArchiveCursor::loadSplit() {
     return ErrorCode::InvalidTimestampRange;
   }
 
-  schemaMatch_ = std::make_shared<SchemaMatch>(schemaTree, schemaMap);
+  schemaMatch_ =
+      std::make_shared<SchemaMatch>(archiveReader_, /*case_sensitive=*/true);
   if (expr_ = schemaMatch_->run(expr_);
       std::dynamic_pointer_cast<EmptyExpr>(expr_)) {
     VLOG(2) << "No matching schemas for query '" << query_ << "'";
     return ErrorCode::SchemaNotFound;
   }
 
-  projection_ = std::make_shared<Projection>(
-      outputColumns_.empty() ? ReturnAllColumns : ReturnSelectedColumns, true);
+  // For each projected column, the IDs of the schema tree nodes it matches.
+  std::vector<std::vector<int32_t>> projectedNodeIds;
   try {
     for (size_t i = 0; i < outputColumns_.size(); i++) {
       auto const& column = outputColumns_[i];
@@ -182,8 +200,7 @@ ErrorCode ClpArchiveCursor::loadSplit() {
           descriptorTokens, descriptorNamespace);
       switch (column.type) {
         case ColumnType::String:
-          columnDescriptor->set_matching_types(
-              LiteralType::ClpStringT | LiteralType::VarStringT);
+          columnDescriptor->set_matching_types(LiteralType::StringT);
           break;
         case ColumnType::Integer:
           columnDescriptor->set_matching_types(LiteralType::IntegerT);
@@ -198,23 +215,37 @@ ErrorCode ClpArchiveCursor::loadSplit() {
           columnDescriptor->set_matching_types(LiteralType::ArrayT);
           break;
         case ColumnType::Timestamp:
+          // Before v0.5.0, timestamp keys could be stored as ordinary numbers.
           columnDescriptor->set_matching_types(
-              LiteralType::TimestampT | LiteralType::IntegerT |
-              LiteralType::FloatT);
+              legacyTimestamps ? LiteralType::TimestampT | cIntegralTypes
+                               : LiteralType::TimestampT);
           break;
         default:
           break;
       }
 
-      projection_->add_column(columnDescriptor);
+      // `Projection` doesn't expose which nodes each of its columns matched, so
+      // resolve each column with its own `Projection` to learn which nodes
+      // that column matched.
+      Projection columnProjection{Projection::Mode::Explicit};
+      columnProjection.add_column(columnDescriptor);
+      columnProjection.resolve_columns(*schemaTree);
+      auto& nodeIds = projectedNodeIds.emplace_back();
+      for (auto const& node : schemaTree->get_nodes()) {
+        if (columnProjection.matches_node(node.get_id())) {
+          nodeIds.push_back(node.get_id());
+        }
+      }
     }
   } catch (TraceableException& e) {
     VLOG(2) << e.what();
     return ErrorCode::InternalError;
   }
-  projection_->resolve_columns(schemaTree);
 
-  archiveReader_->read_metadata();
+  if (auto const result = archiveReader_->read_metadata(); result.has_error()) {
+    VLOG(2) << "Failed to read archive metadata: " << result.error().message();
+    return ErrorCode::InternalError;
+  }
 
   matchedSchemas_.clear();
   for (auto schemaId : archiveReader_->get_schema_ids()) {
@@ -233,17 +264,13 @@ ErrorCode ClpArchiveCursor::loadSplit() {
     return ErrorCode::InvalidTimestampRange;
   }
 
-  archiveReader_->read_variable_dictionary();
-  archiveReader_->read_log_type_dictionary();
-  archiveReader_->read_array_dictionary();
-
   currentSchemaIndex_ = 0;
   currentSchemaTableLoaded_ = false;
 
   archiveReader_->open_packed_streams();
   currentSplitLoaded_ = true;
   queryRunner_ = std::make_shared<ClpQueryRunner>(
-      schemaMatch_, expr_, archiveReader_, false, projection_);
+      schemaMatch_, expr_, archiveReader_, false, std::move(projectedNodeIds));
   queryRunner_->global_init();
   return ErrorCode::Success;
 }

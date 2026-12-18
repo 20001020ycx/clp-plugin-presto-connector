@@ -19,7 +19,7 @@
 
   <Match>
     <Bug category="BAD_PRACTICE" pattern="CT_CONSTRUCTOR_THROW" />
-    <Class name="~com\.facebook\.presto\.plugin\.clp\.(metadata\.ClpMySqlMetadataProvider|split\.ClpMySqlSplitProvider|split\.filter\.ClpSplitFilterProvider)" />
+    <Class name="~com\.facebook\.presto\.plugin\.clp\.(metadata\.ClpMySqlMetadataProvider|split\.ClpMySqlSplitProvider)" />
   </Match>
 
   <Match>
