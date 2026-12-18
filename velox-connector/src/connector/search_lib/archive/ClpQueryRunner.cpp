@@ -32,7 +32,7 @@ void ClpQueryRunner::init(
     projectedColumns_.at(columnIdx) = nullptr;
     for (auto const nodeId : projection_.get_matched_nodes(columnIdx)) {
       if (auto const it{columnMap.find(nodeId)}; columnMap.end() != it) {
-        projectedColumns_[columnIdx] = it->second;
+        projectedColumns_.at(columnIdx) = it->second;
         break;
       }
     }
