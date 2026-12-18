@@ -83,25 +83,22 @@ public abstract class ClpSplitFilterProvider {
     }
 
     /**
-     * Resolve optional timestamp filters once per scan. A later ingestion job can change the
-     * timestamp key, so the result must not be reused across scans.
-     */
-    public Set<String> discoverTimestampColumns(String tableScope) {
-        return ImmutableSet.of();
-    }
-
-    /**
-     * Rewrites the metadata predicate using the configured mappings and the timestamp columns
-     * discovered for this scan. For a given column, table mappings override schema mappings,
-     * which override catalog mappings.
+     * Rewrites {@code pushDownExpression} to remap filter conditions based on the
+     * {@code "customOptions"} for the given scope.
+     * <p>
+     * </p>
+     * {@code scope} follows the format {@code catalog[.schema][.table]}, and determines which
+     * filter mappings to apply, since mappings from more specific scopes (e.g., table-level)
+     * override or supplement those from broader scopes (e.g., catalog-level). For each scope
+     * (catalog, schema, table), this method collects all mappings defined in
+     * {@code "customOptions"}.
      *
-     * @param scope the filter scope, in the form {@code catalog[.schema][.table]}
-     * @param discoveredColumns timestamp fields eligible for this scan
-     * @param pushDownExpression the metadata predicate before range mapping
+     * @param scope the scope of the filter
+     * @param pushDownExpression the expression to be rewritten
+     * @return the rewritten expression
      */
     public abstract String remapSplitFilterPushDownExpression(
             String scope,
-            Set<String> discoveredColumns,
             String pushDownExpression
     );
 
@@ -120,7 +117,7 @@ public abstract class ClpSplitFilterProvider {
         ImmutableList.Builder<String> notFoundListBuilder = ImmutableList.builder();
         for (String tableScope : tableScopeSet) {
             for (String columnName : getRequiredColumnNames(tableScope)) {
-                if (!splitFilterPushDownExpression.contains("\"" + columnName + "\"")) {
+                if (!splitFilterPushDownExpression.contains(columnName)) {
                     hasRequiredSplitFilterColumns = false;
                     notFoundListBuilder.add(columnName);
                 }

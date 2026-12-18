@@ -20,7 +20,6 @@ import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Paths;
 
-import com.google.common.collect.ImmutableSet;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
@@ -65,74 +64,69 @@ public class TestClpMySqlSplitFilterConfig {
             ClpMySqlSplitFilterProvider filterProvider
     ) {
         String splitFilterSql1 = format(
-                "(\"price\" > %s AND \"price\" < %s)",
+                "(\"msg.timestamp\" > %s AND \"msg.timestamp\" < %s)",
                 lowerBound,
                 upperBound
         );
         String remappedSql1 = filterProvider.remapSplitFilterPushDownExpression(
-                "clp.default.custom",
-                ImmutableSet.of(),
+                "clp.default.table_1",
                 splitFilterSql1
         );
         assertEquals(
                 remappedSql1,
-                format("(max_price > %s AND min_price < %s)", lowerBound, upperBound)
+                format("(end_timestamp > %s AND begin_timestamp < %s)", lowerBound, upperBound)
         );
 
         String splitFilterSql2 = format(
-                "(\"price\" >= %s AND \"price\" <= %s)",
+                "(\"msg.timestamp\" >= %s AND \"msg.timestamp\" <= %s)",
                 lowerBound,
                 upperBound
         );
         String remappedSql2 = filterProvider.remapSplitFilterPushDownExpression(
-                "clp.default.custom",
-                ImmutableSet.of(),
+                "clp.default.table_1",
                 splitFilterSql2
         );
         assertEquals(
                 remappedSql2,
-                format("(max_price >= %s AND min_price <= %s)", lowerBound, upperBound)
+                format("(end_timestamp >= %s AND begin_timestamp <= %s)", lowerBound, upperBound)
         );
 
         String splitFilterSql3 = format(
-                "(\"price\" > %s AND \"price\" <= %s)",
+                "(\"msg.timestamp\" > %s AND \"msg.timestamp\" <= %s)",
                 lowerBound,
                 upperBound
         );
         String remappedSql3 = filterProvider.remapSplitFilterPushDownExpression(
-                "clp.default.custom",
-                ImmutableSet.of(),
+                "clp.default.table_1",
                 splitFilterSql3
         );
         assertEquals(
                 remappedSql3,
-                format("(max_price > %s AND min_price <= %s)", lowerBound, upperBound)
+                format("(end_timestamp > %s AND begin_timestamp <= %s)", lowerBound, upperBound)
         );
 
         String splitFilterSql4 = format(
-                "(\"price\" >= %s AND \"price\" < %s)",
+                "(\"msg.timestamp\" >= %s AND \"msg.timestamp\" < %s)",
                 lowerBound,
                 upperBound
         );
         String remappedSql4 = filterProvider.remapSplitFilterPushDownExpression(
-                "clp.default.custom",
-                ImmutableSet.of(),
+                "clp.default.table_1",
                 splitFilterSql4
         );
         assertEquals(
                 remappedSql4,
-                format("(max_price >= %s AND min_price < %s)", lowerBound, upperBound)
+                format("(end_timestamp >= %s AND begin_timestamp < %s)", lowerBound, upperBound)
         );
 
-        String splitFilterSql5 = format("(\"price\" = %s)", lowerBound);
+        String splitFilterSql5 = format("(\"msg.timestamp\" = %s)", lowerBound);
         String remappedSql5 = filterProvider.remapSplitFilterPushDownExpression(
-                "clp.default.custom",
-                ImmutableSet.of(),
+                "clp.default.table_1",
                 splitFilterSql5
         );
         assertEquals(
                 remappedSql5,
-                format("((min_price <= %s AND max_price >= %s))", lowerBound, lowerBound)
+                format("((begin_timestamp <= %s AND end_timestamp >= %s))", lowerBound, lowerBound)
         );
     }
 }

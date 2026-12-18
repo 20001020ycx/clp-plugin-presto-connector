@@ -116,16 +116,12 @@ public class ClpComputePushDown implements ConnectorPlanOptimizer {
             Map<VariableReferenceExpression, ColumnHandle> assignments = tableScanNode
                     .getAssignments();
 
-            Set<String> discoveredColumns = splitFilterProvider.discoverTimestampColumns(
-                    tableScope
-            );
             ClpExpression clpExpression = filterNode.getPredicate().accept(
                     new ClpFilterToKqlConverter(
                             functionResolution,
                             functionManager,
                             assignments,
-                            splitFilterProvider.getColumnNames(tableScope),
-                            discoveredColumns
+                            splitFilterProvider.getColumnNames(tableScope)
                     ),
                     null
             );
@@ -145,7 +141,6 @@ public class ClpComputePushDown implements ConnectorPlanOptimizer {
                 metadataSqlQuery = Optional.of(
                         splitFilterProvider.remapSplitFilterPushDownExpression(
                                 tableScope,
-                                discoveredColumns,
                                 metadataSqlQuery.get()
                         )
                 );

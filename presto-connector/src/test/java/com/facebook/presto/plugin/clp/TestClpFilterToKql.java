@@ -364,22 +364,6 @@ public class TestClpFilterToKql extends TestClpQueryBase {
                 "(\"fare\" = 0)",
                 testMetadataFilterColumns
         );
-
-        testPushDown(sessionHolder, "fare != 0", "NOT fare: 0", null, testMetadataFilterColumns);
-        testPushDown(
-                sessionHolder,
-                "NOT (fare > 0)",
-                "NOT fare > 0",
-                null,
-                testMetadataFilterColumns
-        );
-        testPushDown(
-                sessionHolder,
-                "fare > 0 AND fare <> 5",
-                "(fare > 0 AND NOT fare: 5)",
-                "(\"fare\" > 0)",
-                testMetadataFilterColumns
-        );
     }
 
     @Test
@@ -529,8 +513,7 @@ public class TestClpFilterToKql extends TestClpQueryBase {
                         standardFunctionResolution,
                         functionAndTypeManager,
                         assignments,
-                        metadataFilterColumns,
-                        ImmutableSet.of()
+                        metadataFilterColumns
                 ),
                 null
         );

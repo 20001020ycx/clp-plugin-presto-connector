@@ -114,14 +114,12 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
     private final FunctionMetadataManager functionMetadataManager;
     private final Map<VariableReferenceExpression, ColumnHandle> assignments;
     private final Set<String> metadataFilterColumns;
-    private final Set<String> discoveredTimestampColumns;
 
     public ClpFilterToKqlConverter(
             StandardFunctionResolution standardFunctionResolution,
             FunctionMetadataManager functionMetadataManager,
             Map<VariableReferenceExpression, ColumnHandle> assignments,
-            Set<String> metadataFilterColumns,
-            Set<String> discoveredTimestampColumns
+            Set<String> metadataFilterColumns
     ) {
         this.standardFunctionResolution = requireNonNull(
                 standardFunctionResolution,
@@ -136,16 +134,6 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                 metadataFilterColumns,
                 "metadataFilterColumns is null"
         );
-        this.discoveredTimestampColumns = requireNonNull(
-                discoveredTimestampColumns,
-                "discoveredTimestampColumns is null"
-        );
-    }
-
-    private boolean hasMetadataFilter(String column, Type type) {
-        // Typed accessors can request the same path as a number, not an epoch timestamp.
-        return metadataFilterColumns.contains(column) || (TIMESTAMP.equals(type)
-                && discoveredTimestampColumns.contains(column));
     }
 
     @Override
@@ -286,7 +274,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                 variable,
                 formatLiteral(third.getType(), upperBound)
         );
-        String metadataSqlQuery = hasMetadataFilter(variable, first.getType()) ? String.format(
+        String metadataSqlQuery = metadataFilterColumns.contains(variable) ? String.format(
                 "\"%s\" >= %s AND \"%s\" <= %s",
                 variable,
                 lowerBound,
@@ -322,8 +310,15 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
         ) {
             return new ClpExpression(node);
         }
-        // Keep NOT and <> in KQL only. An archive can contain rows on both sides of a predicate.
-        return new ClpExpression("NOT " + expression.getPushDownExpression().get());
+        String notPushDownExpression = "NOT " + expression.getPushDownExpression().get();
+        if (expression.getMetadataSqlQuery().isPresent()) {
+            return new ClpExpression(
+                    notPushDownExpression,
+                    "NOT " + expression.getMetadataSqlQuery()
+            );
+        } else {
+            return new ClpExpression(notPushDownExpression);
+        }
     }
 
     /**
@@ -493,7 +488,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                         )
                 );
             } else {
-                if (hasMetadataFilter(variableName, literalType)) {
+                if (metadataFilterColumns.contains(variableName)) {
                     metadataSqlQuery = format("\"%s\" = %s", variableName, literalString);
                 }
                 return new ClpExpression(
@@ -511,12 +506,16 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                         )
                 );
             } else {
+                if (metadataFilterColumns.contains(variableName)) {
+                    metadataSqlQuery = format("NOT \"%s\" = %s", variableName, literalString);
+                }
                 return new ClpExpression(
                         format(
                                 "NOT %s: %s",
                                 variableName,
                                 formatLiteral(literalType, literalString)
-                        )
+                        ),
+                        metadataSqlQuery
                 );
             }
         } else
@@ -524,7 +523,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
                 LOGICAL_BINARY_OPS_FILTER.contains(operator)
                         && !(literalType instanceof VarcharType)
             ) {
-                if (hasMetadataFilter(variableName, literalType)) {
+                if (metadataFilterColumns.contains(variableName)) {
                     metadataSqlQuery = format(
                             "\"%s\" %s %s",
                             variableName,
