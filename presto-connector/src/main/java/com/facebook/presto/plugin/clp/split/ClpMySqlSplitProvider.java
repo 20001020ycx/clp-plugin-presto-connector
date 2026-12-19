@@ -54,8 +54,8 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
             ARCHIVES_TABLE_SUFFIX
     );
 
-    // Selects the fields that clp-s has only ever stored as an archive's timestamp key.
-    private static final String SQL_SELECT_TIMESTAMP_KEYS_TEMPLATE = format(
+    // clp-s reserves Timestamp for the timestamp key. A path can have several recorded types.
+    private static final String SQL_SELECT_ELIGIBLE_TIMESTAMP_FIELDS_TEMPLATE = format(
             "SELECT `%s` FROM `%%s%%s%s` WHERE `%s` IN (%%s) GROUP BY `%s`"
                     + " HAVING MIN(`%s`) = %d AND MAX(`%s`) = %d",
             COLUMN_METADATA_TABLE_COLUMN_NAME,
@@ -98,8 +98,7 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
         try (Connection connection = getConnection()) {
             Map<String, Range> timestampRanges = clpTableLayoutHandle.getTimestampRanges();
             if (!timestampRanges.isEmpty()) {
-                // Read the fields' types and the archives from one snapshot. Otherwise, an archive
-                // registered between the two reads could change which fields the bounds describe.
+                // A new archive could change which timestamp fields are eligible between reads.
                 connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
                 connection.setAutoCommit(false);
                 archivePathQuery += getTimestampBoundsFilter(
@@ -132,34 +131,27 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
     }
 
     /**
-     * Builds the condition an archive's timestamp bounds must satisfy to contain rows in the
-     * given ranges.
-     * <p>
-     * </p>
-     * An archive's bounds describe whichever field was its timestamp key. clp-s stores only that
-     * key as {@code Timestamp}, so the bounds apply to a field only if that is the field's sole
-     * recorded type. A field that was also ingested as, say, an integer can hold values outside
-     * the bounds of the archives where it wasn't the key, so its range is ignored.
-     *
-     * @param connection a connection to the metadata database
-     * @param tableName the dataset to list
-     * @param timestampRanges the required range of each timestamp field, keyed by its path
-     * @return a condition to append to the archive query, or an empty string if no range can be
-     * used
+     * A field is eligible for archive filtering if every archive containing it used it as the
+     * timestamp key. Otherwise, its values may fall outside the archive bounds. An archive
+     * missing the field can only cause an extra scan because the worker checks the field in KQL.
      */
     private String getTimestampBoundsFilter(
             Connection connection,
             String tableName,
             Map<String, Range> timestampRanges
     ) {
-        String timestampKeysQuery = format(
-                SQL_SELECT_TIMESTAMP_KEYS_TEMPLATE,
+        String eligibleTimestampFieldsQuery = format(
+                SQL_SELECT_ELIGIBLE_TIMESTAMP_FIELDS_TEMPLATE,
                 config.getMetadataTablePrefix(),
                 tableName,
                 String.join(", ", nCopies(timestampRanges.size(), "?"))
         );
         StringJoiner overlaps = new StringJoiner(" AND ");
-        try (PreparedStatement statement = connection.prepareStatement(timestampKeysQuery)) {
+        try (
+                PreparedStatement statement = connection.prepareStatement(
+                        eligibleTimestampFieldsQuery
+                )
+        ) {
             int parameterIndex = 1;
             for (String path : timestampRanges.keySet()) {
                 statement.setString(parameterIndex++, path);
@@ -196,7 +188,7 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
             }
         } catch (SQLException e) {
             log.warn(
-                    "Listing all archives of %s; cannot read its timestamp keys: %s",
+                    "Listing all archives of %s; cannot determine eligible timestamp fields: %s",
                     tableName,
                     e
             );
@@ -204,8 +196,7 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
         }
         if (0 == overlaps.length()) { return ""; }
 
-        // clp-s writes zero for both bounds when an archive has no timestamp range, so zeros
-        // say nothing about the archive's contents.
+        // clp-s also writes [0, 0] when the archive has no timestamp key.
         return format(
                 " WHERE (%s) OR (`%s` = 0 AND `%s` = 0)",
                 overlaps,

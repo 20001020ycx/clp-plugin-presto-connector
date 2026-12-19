@@ -26,20 +26,12 @@ import com.facebook.presto.spi.relation.SpecialFormExpression;
 import com.facebook.presto.spi.relation.VariableReferenceExpression;
 import com.google.common.collect.ImmutableMap;
 
-/**
- * Finds the time range that a predicate requires of each timestamp field, so that split listing
- * can skip archives outside it.
- */
 public final class ClpTimestampRangeExtractor {
     private ClpTimestampRangeExtractor() {}
 
     /**
-     * @param domainTranslator Presto's translator from predicates to value domains
-     * @param session the session planning the query
-     * @param predicate the filter above the table scan
-     * @param converter resolves a column reference to the field's path in the logs
-     * @return for each timestamp field that every matching row must have, the smallest single
-     * range containing all of its matching values, keyed by the field's path
+     * Returns the time range every matching row must satisfy for each constrained field path.
+     * A range may span gaps between alternatives, so it only narrows the archive scan.
      */
     public static Map<String, Range> extract(
             DomainTranslator domainTranslator,
@@ -47,8 +39,6 @@ public final class ClpTimestampRangeExtractor {
             RowExpression predicate,
             ClpFilterToKqlConverter converter
     ) {
-        // Presto derives what every matching row must satisfy, so a negation or a disjunction
-        // with an unrelated condition yields no range instead of an inverted or partial one.
         Map<String, Domain> domains = domainTranslator.fromPredicate(
                 session,
                 predicate,
@@ -70,8 +60,7 @@ public final class ClpTimestampRangeExtractor {
             RowExpression expression,
             ClpFilterToKqlConverter converter
     ) {
-        // The archive bounds are timestamps. CLP_GET_BIGINT('ts') reads integers stored at the
-        // same path, and those have no relation to the bounds.
+        // CLP_GET_BIGINT can read unrelated integers at the same field path.
         if (!TIMESTAMP.equals(expression.getType())) { return Optional.empty(); }
         boolean isColumn = expression instanceof VariableReferenceExpression;
         boolean isNestedField = expression instanceof SpecialFormExpression && DEREFERENCE

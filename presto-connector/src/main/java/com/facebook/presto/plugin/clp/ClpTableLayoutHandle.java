@@ -27,7 +27,7 @@ public class ClpTableLayoutHandle implements ConnectorTableLayoutHandle {
     private final ClpTableHandle table;
     private final Optional<String> kqlQuery;
 
-    // Split listing runs on the coordinator, so the ranges aren't serialized for workers.
+    // The coordinator checks field eligibility when listing splits. Workers only need the KQL.
     private final Map<String, Range> timestampRanges;
 
     @JsonCreator
@@ -37,12 +37,6 @@ public class ClpTableLayoutHandle implements ConnectorTableLayoutHandle {
         this(table, kqlQuery, ImmutableMap.of());
     }
 
-    /**
-     * @param table the table to scan
-     * @param kqlQuery the KQL that CLP evaluates on each record
-     * @param timestampRanges the range of values a matching row must have at each timestamp
-     * field, keyed by the field's path in the logs
-     */
     public ClpTableLayoutHandle(
             ClpTableHandle table,
             Optional<String> kqlQuery,
