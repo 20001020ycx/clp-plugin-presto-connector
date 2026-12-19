@@ -58,8 +58,8 @@ public final class ClpTimestampRangeExtractor {
             );
         });
 
-        // Use one range per field for archive selection. If the domain has gaps, the worker
-        // still applies the original predicate to exclude values in those gaps.
+        // A predicate can specify multiple disjoint time ranges. We use the smallest range
+        // covering all of them for archive selection and leave the exact filtering to KQL.
         ImmutableMap.Builder<String, Range> ranges = ImmutableMap.builder();
         timestampDomains.forEach((path, domain) -> {
             if (domain.isNullAllowed() || domain.getValues().isNone()) { return; }
