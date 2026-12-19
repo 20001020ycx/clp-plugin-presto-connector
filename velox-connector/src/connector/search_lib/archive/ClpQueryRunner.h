@@ -16,6 +16,9 @@
 
 #pragma once
 
+#include <utility>
+
+#include "clp_s/search/Projection.hpp"
 #include "clp_s/search/QueryRunner.hpp"
 
 namespace clp_s {
@@ -46,9 +49,10 @@ class ClpQueryRunner : public clp_s::search::QueryRunner {
       const std::shared_ptr<clp_s::search::ast::Expression>& expr,
       const std::shared_ptr<clp_s::ArchiveReader>& archiveReader,
       bool ignoreCase,
-      std::vector<std::vector<int32_t>> projectedNodeIds)
+      clp_s::search::Projection projection)
       : clp_s::search::QueryRunner(match, expr, archiveReader, ignoreCase),
-        projectedNodeIds_(std::move(projectedNodeIds)) {}
+        projection_{std::move(projection)},
+        projectedColumns_{projection_.get_num_projected_columns()} {}
 
   /// Initializes the filter with schema information and column readers.
   ///
@@ -79,8 +83,7 @@ class ClpQueryRunner : public clp_s::search::QueryRunner {
  private:
   std::shared_ptr<clp_s::search::ast::Expression> expr_;
   std::shared_ptr<clp_s::SchemaTree> schemaTree_;
-  /// For each projected column, the IDs of the schema tree nodes it matches.
-  std::vector<std::vector<int32_t>> projectedNodeIds_;
+  clp_s::search::Projection projection_;
   std::vector<clp_s::BaseColumnReader*> projectedColumns_;
 
   uint64_t curMessage_{};

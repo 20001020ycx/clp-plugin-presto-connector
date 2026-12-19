@@ -15,6 +15,7 @@
  */
 
 #include <glog/logging.h>
+#include <utility>
 
 #include "clp_s/ArchiveReader.hpp"
 #include "clp_s/SingleFileArchiveDefs.hpp"
@@ -117,7 +118,7 @@ VectorPtr ClpArchiveCursor::createVector(
     memory::MemoryPool* pool,
     const TypePtr& vectorType,
     size_t vectorSize) {
-  auto projectedColumns = getProjectedColumns();
+  auto const& projectedColumns{getProjectedColumns()};
   VELOX_CHECK_EQ(
       projectedColumns.size() + jsonStringColumnIndices_.size(),
       outputColumns_.size(),
@@ -178,8 +179,9 @@ ErrorCode ClpArchiveCursor::loadSplit() {
     return ErrorCode::SchemaNotFound;
   }
 
-  // For each projected column, the IDs of the schema tree nodes it matches.
-  std::vector<std::vector<int32_t>> projectedNodeIds;
+  // Each requested column needs its own slot, even for repeated descriptors.
+  Projection projection{
+      Projection::Mode::Explicit, /*allow_duplicate_columns=*/true};
   try {
     for (size_t i = 0; i < outputColumns_.size(); i++) {
       auto const& column = outputColumns_[i];
@@ -224,19 +226,9 @@ ErrorCode ClpArchiveCursor::loadSplit() {
           break;
       }
 
-      // `Projection` doesn't expose which nodes each of its columns matched, so
-      // resolve each column with its own `Projection` to learn which nodes
-      // that column matched.
-      Projection columnProjection{Projection::Mode::Explicit};
-      columnProjection.add_column(columnDescriptor);
-      columnProjection.resolve_columns(*schemaTree);
-      auto& nodeIds = projectedNodeIds.emplace_back();
-      for (auto const& node : schemaTree->get_nodes()) {
-        if (columnProjection.matches_node(node.get_id())) {
-          nodeIds.push_back(node.get_id());
-        }
-      }
+      projection.add_column(std::move(columnDescriptor));
     }
+    projection.resolve_columns(*schemaTree);
   } catch (TraceableException& e) {
     VLOG(2) << e.what();
     return ErrorCode::InternalError;
@@ -270,7 +262,7 @@ ErrorCode ClpArchiveCursor::loadSplit() {
   archiveReader_->open_packed_streams();
   currentSplitLoaded_ = true;
   queryRunner_ = std::make_shared<ClpQueryRunner>(
-      schemaMatch_, expr_, archiveReader_, false, std::move(projectedNodeIds));
+      schemaMatch_, expr_, archiveReader_, false, std::move(projection));
   queryRunner_->global_init();
   return ErrorCode::Success;
 }
