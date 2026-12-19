@@ -31,8 +31,8 @@ public final class ClpTimestampRangeExtractor {
     private ClpTimestampRangeExtractor() {}
 
     /**
-     * Returns the time range every matching row must satisfy for each constrained field path.
-     * A range may span gaps between alternatives, so it only narrows the archive scan.
+     * Extracts the time ranges required by the query. The split provider determines which
+     * fields are eligible for archive filtering.
      */
     public static Map<String, Range> extract(
             DomainTranslator domainTranslator,
@@ -40,14 +40,16 @@ public final class ClpTimestampRangeExtractor {
             RowExpression predicate,
             ClpFilterToKqlConverter converter
     ) {
-        // Presto requires the extractor to accept Boolean variables used as predicates.
+        // Translate the predicate into per-column domains. Each domain describes the values
+        // a column can have in rows that satisfy the predicate.
         Map<RowExpression, Domain> domains = domainTranslator.fromPredicate(
                 session,
                 predicate,
                 (expression, domain) -> getColumnReference(expression)
         ).getTupleDomain().getDomains().orElse(ImmutableMap.of());
 
-        // A column reference and a typed getter can resolve to the same field path.
+        // Combine timestamp constraints by CLP field path. For example, a lower bound on ts
+        // and an upper bound on CLP_GET_TIMESTAMP('ts') together define one range for ts.
         Map<String, Domain> timestampDomains = new HashMap<>();
         domains.forEach((expression, domain) -> {
             if (!TIMESTAMP.equals(domain.getType())) { return; }
@@ -56,6 +58,8 @@ public final class ClpTimestampRangeExtractor {
             );
         });
 
+        // Use one range per field for archive selection. If the domain has gaps, the worker
+        // still applies the original predicate to exclude values in those gaps.
         ImmutableMap.Builder<String, Range> ranges = ImmutableMap.builder();
         timestampDomains.forEach((path, domain) -> {
             if (domain.isNullAllowed() || domain.getValues().isNone()) { return; }
