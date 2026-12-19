@@ -28,26 +28,13 @@ void ClpQueryRunner::init(
   curMessage_ = 0;
   clear_readers();
 
-  projectedColumns_.clear();
-  for (const auto& nodeIds : projectedNodeIds_) {
-    if (nodeIds.empty()) {
-      projectedColumns_.push_back(nullptr);
-      continue;
-    }
-
-    // Try to find a matching column in columnMap
-    bool foundReader = false;
-    for (const auto nodeId : nodeIds) {
-      auto columnIt = columnMap.find(nodeId);
-      if (columnIt != columnMap.end()) {
-        projectedColumns_.push_back(columnIt->second);
-        foundReader = true;
+  for (size_t columnIdx{0}; columnIdx < projectedColumns_.size(); ++columnIdx) {
+    projectedColumns_.at(columnIdx) = nullptr;
+    for (auto const nodeId : projection_.get_matched_nodes(columnIdx)) {
+      if (auto const it{columnMap.find(nodeId)}; columnMap.end() != it) {
+        projectedColumns_.at(columnIdx) = it->second;
         break;
       }
-    }
-
-    if (!foundReader) {
-      projectedColumns_.push_back(nullptr);
     }
   }
 

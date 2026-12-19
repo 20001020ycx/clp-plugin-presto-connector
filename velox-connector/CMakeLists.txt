@@ -79,10 +79,10 @@ set(CLP_BUILD_CLP_S_SEARCH_SQL OFF CACHE BOOL "Build CLP-S search SQL")
 set(CLP_BUILD_EXECUTABLES OFF CACHE BOOL "Build CLP executables")
 set(CLP_BUILD_TESTING OFF CACHE BOOL "Build CLP tests")
 
-message(STATUS "Downloading CLP (commit: 19c2ae8c71f2bbd9ac47694ba3d3e2084a3005a8)")
+message(STATUS "Downloading CLP (commit: d83131f6b5c6201d50768da00875867764e9fbac)")
 FetchContent_Declare(clp
   GIT_REPOSITORY https://github.com/y-scope/clp.git
-  GIT_TAG        19c2ae8c71f2bbd9ac47694ba3d3e2084a3005a8
+  GIT_TAG        d83131f6b5c6201d50768da00875867764e9fbac
   SOURCE_SUBDIR components/core
 )
 FetchContent_MakeAvailable(clp)
