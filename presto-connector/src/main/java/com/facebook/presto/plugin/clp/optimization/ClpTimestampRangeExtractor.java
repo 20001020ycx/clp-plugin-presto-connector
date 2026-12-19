@@ -14,6 +14,7 @@ package com.facebook.presto.plugin.clp.optimization;
 import static com.facebook.presto.common.type.TimestampType.TIMESTAMP;
 import static com.facebook.presto.spi.relation.SpecialFormExpression.Form.DEREFERENCE;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
@@ -39,14 +40,24 @@ public final class ClpTimestampRangeExtractor {
             RowExpression predicate,
             ClpFilterToKqlConverter converter
     ) {
-        Map<String, Domain> domains = domainTranslator.fromPredicate(
+        // Presto requires the extractor to accept Boolean variables used as predicates.
+        Map<RowExpression, Domain> domains = domainTranslator.fromPredicate(
                 session,
                 predicate,
-                (expression, domain) -> getTimestampPath(expression, converter)
+                (expression, domain) -> getColumnReference(expression)
         ).getTupleDomain().getDomains().orElse(ImmutableMap.of());
 
+        // A column reference and a typed getter can resolve to the same field path.
+        Map<String, Domain> timestampDomains = new HashMap<>();
+        domains.forEach((expression, domain) -> {
+            if (!TIMESTAMP.equals(domain.getType())) { return; }
+            expression.accept(converter, null).getPushDownExpression().ifPresent(
+                    path -> timestampDomains.merge(path, domain, Domain::intersect)
+            );
+        });
+
         ImmutableMap.Builder<String, Range> ranges = ImmutableMap.builder();
-        domains.forEach((path, domain) -> {
+        timestampDomains.forEach((path, domain) -> {
             if (domain.isNullAllowed() || domain.getValues().isNone()) { return; }
             Range span = domain.getValues().getRanges().getSpan();
             if (!span.isAll()) {
@@ -56,16 +67,10 @@ public final class ClpTimestampRangeExtractor {
         return ranges.build();
     }
 
-    private static Optional<String> getTimestampPath(
-            RowExpression expression,
-            ClpFilterToKqlConverter converter
-    ) {
-        // CLP_GET_BIGINT can read unrelated integers at the same field path.
-        if (!TIMESTAMP.equals(expression.getType())) { return Optional.empty(); }
+    private static Optional<RowExpression> getColumnReference(RowExpression expression) {
         boolean isColumn = expression instanceof VariableReferenceExpression;
         boolean isNestedField = expression instanceof SpecialFormExpression && DEREFERENCE
                 == ((SpecialFormExpression)expression).getForm();
-        if (!isColumn && !isNestedField) { return Optional.empty(); }
-        return expression.accept(converter, null).getPushDownExpression();
+        return isColumn || isNestedField ? Optional.of(expression) : Optional.empty();
     }
 }

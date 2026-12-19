@@ -88,7 +88,7 @@ public class TestClpTimestampArchiveSelection extends TestClpQueryBase {
     @Test
     public void testRangeExtraction() {
         assertRange(
-                "TIMESTAMP '2023-01-02 00:00:00' < clpTimestamp AND fare > 0",
+                "TIMESTAMP '2023-01-02 00:00:00' < clpTimestamp AND isHoliday",
                 Range.greaterThan(TIMESTAMP, JAN_2)
         );
         assertRange(
@@ -103,6 +103,7 @@ public class TestClpTimestampArchiveSelection extends TestClpQueryBase {
 
     @Test
     public void testPredicatesWithoutRange() {
+        assertNoRange("isHoliday");
         assertNoRange("clpTimestamp <> TIMESTAMP '2023-01-02 00:00:00'");
         assertNoRange("clpTimestamp >= TIMESTAMP '2023-01-02 00:00:00' OR fare > 0");
         assertNoRange("clpTimestamp >= TIMESTAMP '2023-01-02 00:00:00' OR clpTimestamp IS NULL");
