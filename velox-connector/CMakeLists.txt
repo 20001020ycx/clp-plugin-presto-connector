@@ -88,6 +88,15 @@ FetchContent_Declare(clp
 FetchContent_MakeAvailable(clp)
 
 # ==============================================================================
+# AWS SDK for C++
+# ==============================================================================
+
+# The SDK's package configuration finds the AWS Common Runtime libraries through
+# `CMAKE_PREFIX_PATH`.
+list(APPEND CMAKE_PREFIX_PATH "${AWSSDK_ROOT}")
+find_package(AWSSDK REQUIRED COMPONENTS core)
+
+# ==============================================================================
 # Plugin target
 # ==============================================================================
 
