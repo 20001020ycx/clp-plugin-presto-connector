@@ -12,110 +12,20 @@
 package com.facebook.presto.plugin.clp.split;
 
 import static com.facebook.presto.plugin.clp.ClpErrorCode.CLP_UNSUPPORTED_SPLIT_SOURCE;
-import static com.facebook.presto.plugin.clp.ClpSplit.SplitType.ARCHIVE;
-import static java.lang.String.format;
 
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.List;
-import javax.inject.Inject;
 
-import com.facebook.airlift.log.Logger;
 import com.facebook.presto.spi.PrestoException;
-import com.google.common.collect.ImmutableList;
 
-import com.facebook.presto.plugin.clp.ClpConfig;
 import com.facebook.presto.plugin.clp.ClpSplit;
-import com.facebook.presto.plugin.clp.ClpTableHandle;
 import com.facebook.presto.plugin.clp.ClpTableLayoutHandle;
-import com.facebook.presto.plugin.clp.metadata.ClpMySqlSchema;
 
 public class ClpMySqlSplitProvider implements ClpSplitProvider {
-    // Column names
-    public static final String ARCHIVES_TABLE_COLUMN_ID = "id";
-
-    // Table suffixes
-    public static final String ARCHIVES_TABLE_SUFFIX = "_archives";
-
-    // SQL templates
-    private static final String SQL_SELECT_ARCHIVES_TEMPLATE = format(
-            "SELECT `%s` FROM `%%s%%s%s`",
-            ARCHIVES_TABLE_COLUMN_ID,
-            ARCHIVES_TABLE_SUFFIX
-    );
-
-    private static final Logger log = Logger.get(ClpMySqlSplitProvider.class);
-
-    private final ClpConfig config;
-    private final ClpMySqlSchema schema = new ClpMySqlSchema();
-
-    @Inject
-    public ClpMySqlSplitProvider(ClpConfig config) {
-        try {
-            Class.forName("com.mysql.cj.jdbc.Driver");
-        } catch (ClassNotFoundException e) {
-            log.error(e, "Failed to load MySQL JDBC driver");
-            throw new RuntimeException("MySQL JDBC driver not found", e);
-        }
-        this.config = config;
-    }
-
     @Override
     public List<ClpSplit> listSplits(ClpTableLayoutHandle clpTableLayoutHandle) {
-        ImmutableList.Builder<ClpSplit> splits = new ImmutableList.Builder<>();
-        ClpTableHandle clpTableHandle = clpTableLayoutHandle.getTable();
-        String tablePath = clpTableHandle.getTablePath();
-        String tableName = clpTableHandle.getSchemaTableName().getTableName();
-        String archivePathQuery = format(
-                SQL_SELECT_ARCHIVES_TEMPLATE,
-                config.getMetadataTablePrefix(),
-                tableName
+        throw new PrestoException(
+                CLP_UNSUPPORTED_SPLIT_SOURCE,
+                "Reading archives from shared CLP metadata tables is not supported yet"
         );
-
-        log.debug("Query for archive: %s", archivePathQuery);
-
-        try (Connection connection = getConnection()) {
-            if (schema.usesSharedTables(connection, config.getMetadataTablePrefix())) {
-                throw new PrestoException(
-                        CLP_UNSUPPORTED_SPLIT_SOURCE,
-                        "Reading archives from shared CLP metadata tables is not supported yet"
-                );
-            }
-            // Fetch archive IDs and create splits
-            try (
-                    PreparedStatement statement = connection.prepareStatement(archivePathQuery);
-                    ResultSet resultSet = statement.executeQuery()
-            ) {
-                while (resultSet.next()) {
-                    final String archiveId = resultSet.getString(ARCHIVES_TABLE_COLUMN_ID);
-                    final String archivePath = tablePath + "/" + archiveId;
-                    splits.add(
-                            new ClpSplit(archivePath, ARCHIVE, clpTableLayoutHandle.getKqlQuery())
-                    );
-                }
-            }
-        } catch (SQLException e) {
-            log.warn("Database error while processing splits for %s: %s", tableName, e);
-        }
-
-        ImmutableList<ClpSplit> result = splits.build();
-        log.debug("Number of splits: %s", result.size());
-        return result;
-    }
-
-    private Connection getConnection() throws SQLException {
-        Connection connection = DriverManager.getConnection(
-                config.getMetadataDbUrl(),
-                config.getMetadataDbUser(),
-                config.getMetadataDbPassword()
-        );
-        String dbName = config.getMetadataDbName();
-        if (dbName != null && !dbName.isEmpty()) {
-            connection.createStatement().execute(format("USE `%s`", dbName));
-        }
-        return connection;
     }
 }
