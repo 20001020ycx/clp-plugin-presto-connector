@@ -12,118 +12,76 @@
 package com.facebook.presto.plugin.clp;
 
 import static com.facebook.presto.plugin.clp.ClpMetadata.DEFAULT_SCHEMA_NAME;
-import static com.facebook.presto.plugin.clp.ClpMetadataDbSetUp.ARCHIVES_STORAGE_DIRECTORY_BASE;
-import static com.google.common.collect.ImmutableList.toImmutableList;
-import static java.lang.String.format;
+import static com.facebook.presto.plugin.clp.ClpSplit.SplitType.ARCHIVE;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertThrows;
+import static org.testng.Assert.assertTrue;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import com.facebook.presto.spi.PrestoException;
 import com.facebook.presto.spi.SchemaTableName;
-import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableMap;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
 import com.facebook.presto.plugin.clp.mockdb.ClpMockMetadataDatabase;
-import com.facebook.presto.plugin.clp.mockdb.table.ArchivesTableRows;
 import com.facebook.presto.plugin.clp.split.ClpMySqlSplitProvider;
-import com.facebook.presto.plugin.clp.split.ClpSplitProvider;
 
-@Test(singleThreaded = true)
 public class TestClpSplit {
-    private ClpMockMetadataDatabase mockMetadataDatabase;
-    private ClpSplitProvider clpSplitProvider;
-    private Map<String, ArchivesTableRows> tableSplits;
-
-    @BeforeMethod
-    public void setUp() {
-        mockMetadataDatabase = ClpMockMetadataDatabase.builder().build();
-        ImmutableList.Builder<String> tableNamesBuilder = ImmutableList.builder();
-        ImmutableMap.Builder<String, ArchivesTableRows> splitsMapBuilder = ImmutableMap.builder();
-
-        int numTables = 3;
-        int numSplitsPerTable = 10;
-
-        for (int i = 0; i < numTables; i++) {
-            String tableName = "test_split_" + i;
-            tableNamesBuilder.add(tableName);
-
-            ImmutableList.Builder<String> idsBuilder = ImmutableList.builder();
-            ImmutableList.Builder<Long> beginTimestampsBuilder = ImmutableList.builder();
-            ImmutableList.Builder<Long> endTimestampsBuilder = ImmutableList.builder();
-            for (int j = 0; j < numSplitsPerTable; j++) {
-                // We generate synthetic begin_timestamp and end_timestamp values for each split
-                // by offsetting two base timestamps (1700000000000L and 1705000000000L) with a
-                // fixed increment per split (10^10 * j).
-                idsBuilder.add(format("id_%s", j));
-                beginTimestampsBuilder.add(1700000000000L + 10000000000L * j);
-                endTimestampsBuilder.add(1705000000000L + 10000000000L * j);
-            }
-            splitsMapBuilder.put(
-                    tableName,
-                    new ArchivesTableRows(
-                            idsBuilder.build(),
-                            beginTimestampsBuilder.build(),
-                            endTimestampsBuilder.build()
-                    )
-            );
-        }
-
-        mockMetadataDatabase.addTableToDatasetsTableIfNotExist(tableNamesBuilder.build());
-        tableSplits = splitsMapBuilder.build();
-        mockMetadataDatabase.addSplits(tableSplits);
-        ClpConfig config = new ClpConfig().setPolymorphicTypeEnabled(true).setMetadataDbUrl(
-                mockMetadataDatabase.getUrl()
-        ).setMetadataDbUser(mockMetadataDatabase.getUsername()).setMetadataDbPassword(
-                mockMetadataDatabase.getPassword()
-        ).setMetadataTablePrefix(mockMetadataDatabase.getTablePrefix());
-        clpSplitProvider = new ClpMySqlSplitProvider(config);
-    }
-
-    @AfterMethod
-    public void tearDown() {
-        if (null != mockMetadataDatabase) {
-            mockMetadataDatabase.teardown();
-        }
-    }
-
-    @Test
-    public void testMissingLegacyArchivesTableFailsScan() {
-        ClpTableLayoutHandle layout = new ClpTableLayoutHandle(
-                new ClpTableHandle(
-                        new SchemaTableName(DEFAULT_SCHEMA_NAME, "missing"),
-                        ARCHIVES_STORAGE_DIRECTORY_BASE + "missing"
-                ),
-                Optional.empty()
-        );
-        assertThrows(PrestoException.class, () -> clpSplitProvider.listSplits(layout));
-    }
-
     @Test
     public void testListSplits() {
-        for (Map.Entry<String, ArchivesTableRows> entry : tableSplits.entrySet()) {
-            String tableName = entry.getKey();
-            String tablePath = ARCHIVES_STORAGE_DIRECTORY_BASE + tableName;
-            ClpTableLayoutHandle layout = new ClpTableLayoutHandle(
-                    new ClpTableHandle(
-                            new SchemaTableName(DEFAULT_SCHEMA_NAME, tableName),
-                            tablePath
-                    ),
-                    Optional.empty()
+        try (ClpMockMetadataDatabase db = new ClpMockMetadataDatabase()) {
+            db.addDataset("logs", "/archives/logs");
+            db.addDataset("hdfs", "prefix/hdfs");
+            db.execute(
+                    "INSERT INTO test_archives (dataset_id, uuid) VALUES"
+                            + " (1, X'550E8400E29B41D4A716446655440000'),"
+                            + " (1, X'00000000000000000000000000000002'),"
+                            + " (2, X'FFEEDDCCBBAA99887766554433221100')"
             );
-            List<String> expectedPaths = entry.getValue().getIds().stream().map(
-                    id -> tablePath + "/" + id
-            ).collect(toImmutableList());
-            List<String> actualPaths = clpSplitProvider.listSplits(layout).stream().map(
-                    ClpSplit::getPath
-            ).collect(toImmutableList());
-            assertEquals(actualPaths, expectedPaths);
+            ClpMySqlSplitProvider provider = new ClpMySqlSplitProvider(db.getConfig());
+            ClpTableLayoutHandle logs = layout("logs", "/archives/logs");
+            List<ClpSplit> splits = provider.listSplits(logs);
+            assertEquals(splits.size(), 2);
+            assertEquals(
+                    Set.of(splits.get(0).getPath(), splits.get(1).getPath()),
+                    Set.of(
+                            "/archives/logs/550e8400-e29b-41d4-a716-446655440000",
+                            "/archives/logs/00000000-0000-0000-0000-000000000002"
+                    )
+            );
+            for (ClpSplit split : splits) {
+                assertEquals(split.getType(), ARCHIVE);
+                assertEquals(split.getKqlQuery(), logs.getKqlQuery());
+            }
+            List<ClpSplit> hdfs = provider.listSplits(layout("hdfs", "prefix/hdfs"));
+            assertEquals(hdfs.size(), 1);
+            assertEquals(hdfs.get(0).getPath(), "prefix/hdfs/ffeeddcc-bbaa-9988-7766-554433221100");
+
+            // A cached table handle can outlive the dataset.
+            db.execute("UPDATE test_datasets SET is_deleted = TRUE WHERE name = 'logs'");
+            assertTrue(provider.listSplits(logs).isEmpty());
         }
+    }
+
+    @Test
+    public void testMissingArchivesTableFailsScan() {
+        try (ClpMockMetadataDatabase db = new ClpMockMetadataDatabase()) {
+            db.addDataset("logs", "/archives/logs");
+            db.execute("DROP TABLE test_archives");
+            ClpMySqlSplitProvider provider = new ClpMySqlSplitProvider(db.getConfig());
+            assertThrows(
+                    PrestoException.class,
+                    () -> provider.listSplits(layout("logs", "/archives/logs"))
+            );
+        }
+    }
+
+    private static ClpTableLayoutHandle layout(String dataset, String path) {
+        return new ClpTableLayoutHandle(
+                new ClpTableHandle(new SchemaTableName(DEFAULT_SCHEMA_NAME, dataset), path),
+                Optional.of("level:ERROR")
+        );
     }
 }

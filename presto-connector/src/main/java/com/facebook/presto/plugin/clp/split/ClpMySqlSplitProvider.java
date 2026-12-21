@@ -33,31 +33,15 @@ import com.facebook.presto.plugin.clp.ClpConfig;
 import com.facebook.presto.plugin.clp.ClpSplit;
 import com.facebook.presto.plugin.clp.ClpTableHandle;
 import com.facebook.presto.plugin.clp.ClpTableLayoutHandle;
-import com.facebook.presto.plugin.clp.metadata.ClpMySqlSchema;
 
 public class ClpMySqlSplitProvider implements ClpSplitProvider {
-    // Column names
-    public static final String ARCHIVES_TABLE_COLUMN_ID = "id";
-
-    // Table suffixes
-    public static final String ARCHIVES_TABLE_SUFFIX = "_archives";
-
-    // SQL templates
-    private static final String SQL_SELECT_ARCHIVES_TEMPLATE = format(
-            "SELECT `%s` FROM `%%s%%s%s`",
-            ARCHIVES_TABLE_COLUMN_ID,
-            ARCHIVES_TABLE_SUFFIX
-    );
-
-    private static final String SQL_SELECT_SHARED_ARCHIVES_TEMPLATE
-            = "SELECT a.uuid FROM `%1$sarchives` a"
-                    + " JOIN `%1$sdatasets` d ON a.dataset_id = d.id"
-                    + " WHERE d.name = ? AND d.is_deleted = FALSE";
+    private static final String SQL_SELECT_ARCHIVES_TEMPLATE = "SELECT a.uuid FROM `%1$sarchives` a"
+            + " JOIN `%1$sdatasets` d ON a.dataset_id = d.id"
+            + " WHERE d.name = ? AND d.is_deleted = FALSE";
 
     private static final Logger log = Logger.get(ClpMySqlSplitProvider.class);
 
     private final ClpConfig config;
-    private final ClpMySqlSchema schema = new ClpMySqlSchema();
 
     @Inject
     public ClpMySqlSplitProvider(ClpConfig config) {
@@ -78,18 +62,13 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
         String tableName = clpTableHandle.getSchemaTableName().getTableName();
         String prefix = config.getMetadataTablePrefix();
         try (Connection connection = getConnection()) {
-            boolean shared = schema.usesSharedTables(connection, prefix);
-            String archivePathQuery = shared ? format(SQL_SELECT_SHARED_ARCHIVES_TEMPLATE, prefix)
-                    : format(SQL_SELECT_ARCHIVES_TEMPLATE, prefix, tableName);
+            String archivePathQuery = format(SQL_SELECT_ARCHIVES_TEMPLATE, prefix);
             log.debug("Query for archive: %s", archivePathQuery);
             try (PreparedStatement statement = connection.prepareStatement(archivePathQuery)) {
-                if (shared) {
-                    statement.setString(1, tableName);
-                }
+                statement.setString(1, tableName);
                 try (ResultSet resultSet = statement.executeQuery()) {
                     while (resultSet.next()) {
-                        String archiveId = shared ? readArchiveUuid(resultSet)
-                                : resultSet.getString(ARCHIVES_TABLE_COLUMN_ID);
+                        String archiveId = readArchiveUuid(resultSet);
                         splits.add(
                                 new ClpSplit(
                                         tablePath + "/" + archiveId,
