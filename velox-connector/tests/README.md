@@ -45,5 +45,6 @@ The tests under `src/connector/s3/tests` link the SDK and CLP but not Velox. CTe
 to run them with an isolated home directory, EC2 metadata disabled, and a loopback endpoint for
 container credentials. No AWS account or worker is required.
 
-The tests use the worker's target-CPU flags. Package CI runs them on compatible hosts. To include
-them in a local package build on a matching CPU, set `CLP_PLUGIN_RUN_TESTS=1`.
+The tests use the worker's target-CPU flags. Integration CI runs them when building the package
+for its worker. To include them in a local package build on a matching CPU, set
+`CLP_PLUGIN_RUN_TESTS=1`.

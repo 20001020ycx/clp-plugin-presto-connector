@@ -84,6 +84,9 @@ jobs:
       # Separate steps rather than `integration-tests:run`, so the logs can be captured while the
       # cluster is still up.
       - name: "Start the cluster"
+        env:
+          # This runner must already support the worker's CPU instructions.
+          CLP_PLUGIN_RUN_TESTS: "1"
         run: "task integration-tests:up"
 
       - name: "Run the integration tests"
