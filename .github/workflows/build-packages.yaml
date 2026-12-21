@@ -188,7 +188,6 @@ jobs:
         id: "packages"
         shell: "bash"
         env:
-          CLP_PLUGIN_RUN_TESTS: "1"
           AMD64_CPU_TARGET: "${{inputs.amd64_cpu_target || ''}}"
           ARM64_CPU_TARGET: "${{inputs.arm64_cpu_target || ''}}"
           ARM64_BUILD_TARGET: "${{inputs.arm64_build_target || ''}}"

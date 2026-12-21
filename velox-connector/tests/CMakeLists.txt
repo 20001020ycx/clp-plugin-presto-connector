@@ -22,6 +22,7 @@ include(GoogleTest)
 add_executable(clp-plugin-velox-connector-unit-tests
     ClpS3UrlTest.cpp
     ClpTimestampPrecisionTest.cpp
+    SharedLookupTest.cpp
 )
 
 target_include_directories(clp-plugin-velox-connector-unit-tests
