@@ -142,7 +142,8 @@ tasks:
       INSTALL_PREFIX: "{{.G_DEPS_CPP_DIR}}/{{.G_AWS_SDK_LIB_NAME}}-install"
       SOURCE_DIR: "{{.G_DEPS_CPP_DIR}}/{{.G_AWS_SDK_LIB_NAME}}-src"
 
-      # Records the commit installed in `INSTALL_PREFIX`, so later runs skip the clone and build.
+      # Local installs are keyed by source commit. Remove AWSSDK-install before rebuilding with
+      # different SDK options or a different toolchain.
       INSTALLED_COMMIT_FILE: "{{.INSTALL_PREFIX}}/.installed-commit"
     run: "once"
     cmds:

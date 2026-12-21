@@ -15,7 +15,9 @@
 #include "connector/s3/Credentials.h"
 
 #include <chrono>
+#include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -62,6 +64,8 @@ struct ProviderState {
   // Destroy the chain before shutting down the SDK.
   AwsSdk sdk;
   Aws::Auth::DefaultAWSCredentialsProviderChain chain;
+  std::mutex mutex;
+  std::shared_future<Credentials> inFlight;
 };
 
 Credentials lookup(ProviderState& state) {
@@ -90,12 +94,29 @@ Credentials lookup(ProviderState& state) {
   // expire.
   if (const auto expiration = credentials.GetExpiration().UnderlyingTimestamp();
       std::chrono::system_clock::time_point::max() != expiration) {
+    if (sessionToken.empty()) {
+      throw std::runtime_error("Temporary AWS credentials lack a session token.");
+    }
     result.expiration = expiration;
   }
-  if (result.expiration &&
-      *result.expiration <= std::chrono::system_clock::now()) {
-    throw std::runtime_error("AWS credentials for S3 have expired.");
+  return result;
+}
+
+// The SDK caches successful credentials, but a failed refresh can cause every
+// waiting split to retry in turn. Share only the current call, including errors.
+std::shared_future<Credentials> resolve(ProviderState& state) {
+  std::unique_lock lock{state.mutex};
+  if (state.inFlight.valid()) {
+    return state.inFlight;
   }
+
+  std::packaged_task<Credentials()> request{[&state] { return lookup(state); }};
+  auto result = request.get_future().share();
+  state.inFlight = result;
+  lock.unlock();
+  request();
+  lock.lock();
+  state.inFlight = {};
   return result;
 }
 
@@ -104,7 +125,12 @@ Credentials lookup(ProviderState& state) {
 CredentialsProvider makeDefaultCredentialsProvider() {
   try {
     return [state = std::make_shared<ProviderState>()] {
-      return lookup(*state);
+      auto result = resolve(*state).get();
+      if (result.expiration &&
+          *result.expiration <= std::chrono::system_clock::now()) {
+        throw std::runtime_error("AWS credentials for S3 have expired.");
+      }
+      return result;
     };
   } catch (...) {
     throw std::runtime_error("Failed to initialize the AWS credentials provider.");

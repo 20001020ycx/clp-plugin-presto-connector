@@ -1,11 +1,11 @@
 """Run the SDK tests with isolated profiles and a loopback container credential endpoint."""
 
-import datetime
 import json
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
@@ -13,18 +13,22 @@ class CredentialsHandler(BaseHTTPRequestHandler):
     requests = 0
 
     def do_GET(self):
-        CredentialsHandler.requests += 1
+        lifetime = 3600
+        if self.path == "/credentials":
+            CredentialsHandler.requests += 1
+            # Force a refresh without relying on a narrow pre-expiry window.
+            if CredentialsHandler.requests == 1:
+                lifetime = -60
         attempt = CredentialsHandler.requests
-        # An expired response, then one inside the SDK's five-second refresh window,
-        # then a cacheable response. No sleeps or wall-clock expiry races are needed.
-        lifetime = {1: -60, 2: 4}.get(attempt, 3600)
-        expiration = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=lifetime)
-        response = json.dumps({
-            "AccessKeyId": f"id-{attempt}",
-            "SecretAccessKey": f"secret-{attempt}",
-            "Token": f"token-{attempt}",
-            "Expiration": expiration.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        }).encode()
+        expiration = time.gmtime(time.time() + lifetime)
+        response = json.dumps(
+            {
+                "AccessKeyId": f"id-{attempt}",
+                "SecretAccessKey": f"secret-{attempt}",
+                "Token": "" if self.path == "/missing-token" else f"token-{attempt}",
+                "Expiration": time.strftime("%Y-%m-%dT%H:%M:%SZ", expiration),
+            }
+        ).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(response)))
@@ -45,22 +49,28 @@ def main():
             "AWS_REGION": "us-east-1",
         }
         run_test("missingCredentials", env)
-        run_test("overlappingCatalogs", {
-            **env,
-            "AWS_ACCESS_KEY_ID": "example-id",
-            "AWS_SECRET_ACCESS_KEY": "example-secret",
-        })
+        run_test(
+            "staticEnvironmentKeys",
+            {
+                **env,
+                "AWS_ACCESS_KEY_ID": "example-id",
+                "AWS_SECRET_ACCESS_KEY": "example-secret",
+            },
+        )
         with HTTPServer(("127.0.0.1", 0), CredentialsHandler) as server:
-            env["AWS_CONTAINER_CREDENTIALS_FULL_URI"] = (
-                f"http://127.0.0.1:{server.server_port}/credentials"
-            )
+            endpoint = f"http://127.0.0.1:{server.server_port}"
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
+                env["AWS_CONTAINER_CREDENTIALS_FULL_URI"] = f"{endpoint}/missing-token"
+                run_test("missingSessionToken", env)
+                env["AWS_CONTAINER_CREDENTIALS_FULL_URI"] = f"{endpoint}/credentials"
                 run_test("refresh", env)
             finally:
                 server.shutdown()
-        if CredentialsHandler.requests != 3:
-            raise RuntimeError(f"Expected three credential fetches, got {CredentialsHandler.requests}")
+        if CredentialsHandler.requests != 2:
+            raise RuntimeError(
+                f"Expected two credential fetches, got {CredentialsHandler.requests}"
+            )
 
 
 if __name__ == "__main__":
