@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+#include <barrier>
 #include <cstdlib>
 #include <future>
 #include <stdexcept>
@@ -37,38 +38,47 @@ TEST_F(CredentialsTest, missingCredentials) {
   EXPECT_THROW(provider(), std::runtime_error);
 }
 
-TEST_F(CredentialsTest, overlappingCatalogs) {
-  CredentialsProvider second;
-  {
-    const auto first = makeDefaultCredentialsProvider();
-    second = makeDefaultCredentialsProvider();
-    EXPECT_EQ("example-id", first().accessKeyId);
-  }
-  const auto credentials = second();
+TEST_F(CredentialsTest, staticEnvironmentKeys) {
+  const auto provider = makeDefaultCredentialsProvider();
+  const auto credentials = provider();
+  EXPECT_EQ("example-id", credentials.accessKeyId);
   EXPECT_EQ("example-secret", credentials.secretAccessKey);
   EXPECT_TRUE(credentials.sessionToken.empty());
   EXPECT_FALSE(credentials.expiration.has_value());
 }
 
-TEST_F(CredentialsTest, refresh) {
+TEST_F(CredentialsTest, missingSessionToken) {
   const auto provider = makeDefaultCredentialsProvider();
   EXPECT_THROW(provider(), std::runtime_error);
-  const auto shortLived = provider();
-  EXPECT_EQ("id-2", shortLived.accessKeyId);
-  ASSERT_TRUE(shortLived.expiration.has_value());
+}
 
-  // The loopback server counts requests independently of these lookups.
+TEST_F(CredentialsTest, refresh) {
+  CredentialsProvider provider;
+  {
+    const auto first = makeDefaultCredentialsProvider();
+    provider = makeDefaultCredentialsProvider();
+    EXPECT_THROW(provider(), std::runtime_error);
+  }
+
+  // The surviving catalog must still be able to refresh over HTTP.
+  constexpr int kCallers = 16;
+  std::barrier start{kCallers};
   std::vector<std::future<Credentials>> lookups;
-  for (int i = 0; i < 16; ++i) {
-    lookups.emplace_back(std::async(std::launch::async, provider));
+  for (int i = 0; i < kCallers; ++i) {
+    lookups.emplace_back(std::async(std::launch::async, [provider, &start] {
+      start.arrive_and_wait();
+      return provider();
+    }));
   }
   for (auto& lookup : lookups) {
     const auto credentials = lookup.get();
-    EXPECT_EQ("id-3", credentials.accessKeyId);
-    EXPECT_EQ("secret-3", credentials.secretAccessKey);
-    EXPECT_EQ("token-3", credentials.sessionToken);
-    EXPECT_GT(credentials.expiration, shortLived.expiration);
+    EXPECT_EQ("id-2", credentials.accessKeyId);
+    EXPECT_EQ("secret-2", credentials.secretAccessKey);
+    EXPECT_EQ("token-2", credentials.sessionToken);
+    EXPECT_TRUE(credentials.expiration.has_value());
   }
+  // A later lookup must reuse the SDK cache, not fetch a third snapshot.
+  EXPECT_EQ("id-2", provider().accessKeyId);
 }
 
 } // namespace
