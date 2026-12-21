@@ -15,9 +15,7 @@
 #include "connector/s3/Credentials.h"
 
 #include <chrono>
-#include <future>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -25,8 +23,12 @@
 #include <aws/core/Aws.h>
 #include <aws/core/auth/AWSCredentials.h>
 #include <aws/core/auth/AWSCredentialsProviderChain.h>
+#include <aws/crt/io/Bootstrap.h>
+#include <aws/crt/io/EventLoopGroup.h>
+#include <aws/crt/io/HostResolver.h>
 
 #include "clp/CurlGlobalInstance.hpp"
+#include "connector/s3/SharedLookup.h"
 
 namespace facebook::velox::connector::clp::s3 {
 
@@ -44,6 +46,17 @@ class AwsSdk {
     // for the other libraries in the process.
     options_.httpOptions.initAndCleanupCurl = false;
     options_.cryptoOptions.initAndCleanupOpenSSL = false;
+    // Only credentials use the SDK. CLP handles object transfers, so one
+    // event loop suffices even when the host reports many more CPUs than the pod.
+    options_.ioOptions.clientBootstrap_create_fn = [] {
+      Aws::Crt::Io::EventLoopGroup loops{1};
+      // Keep the SDK's default resolver limits and shutdown behavior.
+      Aws::Crt::Io::DefaultHostResolver resolver{loops, 8, 30};
+      auto bootstrap = Aws::MakeShared<Aws::Crt::Io::ClientBootstrap>(
+          "ClpS3Credentials", loops, resolver);
+      bootstrap->EnableBlockingShutdown();
+      return bootstrap;
+    };
     Aws::InitAPI(options_);
   }
 
@@ -64,8 +77,7 @@ struct ProviderState {
   // Destroy the chain before shutting down the SDK.
   AwsSdk sdk;
   Aws::Auth::DefaultAWSCredentialsProviderChain chain;
-  std::mutex mutex;
-  std::shared_future<Credentials> inFlight;
+  detail::SharedLookup sharedLookup;
 };
 
 Credentials lookup(ProviderState& state) {
@@ -102,30 +114,13 @@ Credentials lookup(ProviderState& state) {
   return result;
 }
 
-// The SDK caches successful credentials, but a failed refresh can cause every
-// waiting split to retry in turn. Share only the current call, including errors.
-std::shared_future<Credentials> resolve(ProviderState& state) {
-  std::unique_lock lock{state.mutex};
-  if (state.inFlight.valid()) {
-    return state.inFlight;
-  }
-
-  std::packaged_task<Credentials()> request{[&state] { return lookup(state); }};
-  auto result = request.get_future().share();
-  state.inFlight = result;
-  lock.unlock();
-  request();
-  lock.lock();
-  state.inFlight = {};
-  return result;
-}
-
 } // namespace
 
 CredentialsProvider makeDefaultCredentialsProvider() {
   try {
     return [state = std::make_shared<ProviderState>()] {
-      auto result = resolve(*state).get();
+      auto result =
+          state->sharedLookup.resolve([&state] { return lookup(*state); }).get();
       if (result.expiration &&
           *result.expiration <= std::chrono::system_clock::now()) {
         throw std::runtime_error("AWS credentials for S3 have expired.");
