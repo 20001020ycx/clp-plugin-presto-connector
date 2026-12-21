@@ -97,6 +97,27 @@ list(APPEND CMAKE_PREFIX_PATH "${AWSSDK_ROOT}")
 find_package(AWSSDK REQUIRED COMPONENTS core)
 
 # ==============================================================================
+# Tests
+# ==============================================================================
+
+option(
+    CLP_PLUGIN_BUILD_TESTING
+    "Build the unit tests for the parts of the plugin that don't depend on Velox."
+    OFF
+)
+if(CLP_PLUGIN_BUILD_TESTING)
+    FetchContent_Declare(
+        googletest
+        GIT_REPOSITORY "https://github.com/google/googletest.git"
+        GIT_TAG "v1.17.0"
+    )
+    set(INSTALL_GTEST OFF CACHE BOOL "Install googletest")
+    FetchContent_MakeAvailable(googletest)
+
+    enable_testing()
+endif()
+
+# ==============================================================================
 # Plugin target
 # ==============================================================================
 

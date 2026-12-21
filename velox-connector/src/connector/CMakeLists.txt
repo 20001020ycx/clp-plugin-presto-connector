@@ -1,3 +1,4 @@
+add_subdirectory(s3)
 add_subdirectory(search_lib)
 
 add_library(presto_clp_connector STATIC
