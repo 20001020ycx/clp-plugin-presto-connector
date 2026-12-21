@@ -151,6 +151,7 @@ docker run --rm \
     --env "HOME=/tmp/clp-plugin-presto-connector-home" \
     --env "TASK_TEMP_DIR=/tmp/clp-plugin-presto-connector-task" \
     --env MAVEN_OPTS \
+    --env CLP_PLUGIN_RUN_TESTS \
     --env CPU_TARGET \
     --env ARM_BUILD_TARGET \
     -w /repo \

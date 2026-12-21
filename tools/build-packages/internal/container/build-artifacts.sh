@@ -158,8 +158,11 @@ so_file="${velox_build_dir}/libclp-plugin-velox-connector.so"
 [[ -f "${so_file}" ]] || die "expected .so not found at ${so_file}"
 echo "    -> ${so_file}"
 
-echo "==> Running velox-connector unit tests..."
-task -d "${src}" velox-connector:test-with-installed-deps
+# The tests use the worker's CPU flags, which the build host may not support.
+if [[ "${CLP_PLUGIN_RUN_TESTS:-0}" == 1 ]]; then
+    echo "==> Running velox-connector unit tests..."
+    task -d "${src}" velox-connector:test-with-installed-deps
+fi
 
 # ── Choose the package version ────────────────────────────────────────────────
 
