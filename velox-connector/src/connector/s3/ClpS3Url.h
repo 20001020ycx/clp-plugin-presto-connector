@@ -19,7 +19,7 @@
 #include <string>
 #include <string_view>
 
-namespace facebook::velox::connector::clp::search_lib {
+namespace facebook::velox::connector::clp::s3 {
 
 /// Drops one trailing '/' so that an endpoint joins onto a path cleanly.
 ///
@@ -53,4 +53,4 @@ inline std::string constructS3Url(
   return url;
 }
 
-} // namespace facebook::velox::connector::clp::search_lib
+} // namespace facebook::velox::connector::clp::s3

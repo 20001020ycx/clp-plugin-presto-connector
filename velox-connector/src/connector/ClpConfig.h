@@ -16,25 +16,20 @@
 
 #pragma once
 
+#include <memory>
+
 namespace facebook::velox::config {
 class ConfigBase;
 } // namespace facebook::velox::config
 
 namespace facebook::velox::connector::clp {
 
-class ClpS3AuthProviderBase;
+namespace s3 {
+struct ReaderFactory;
+} // namespace s3
 
 class ClpConfig {
  public:
-  enum class S3AuthProvider {
-    kClpPackage,
-  };
-
-  enum class StorageType {
-    kFs,
-    kS3,
-  };
-
   static constexpr const char* kAuthProvider = "clp.s3-auth-provider";
   static constexpr const char* kStorageType = "clp.storage-type";
 
@@ -45,13 +40,14 @@ class ClpConfig {
     return config_;
   }
 
-  StorageType storageType() const;
-  std::shared_ptr<ClpS3AuthProviderBase> s3AuthProvider() const;
+  /// Null for filesystem catalogs.
+  std::shared_ptr<const s3::ReaderFactory> s3ReaderFactory() const {
+    return s3ReaderFactory_;
+  }
 
  private:
   std::shared_ptr<const config::ConfigBase> config_;
-  std::shared_ptr<ClpS3AuthProviderBase> s3AuthProvider_;
-  StorageType storageType_;
+  std::shared_ptr<const s3::ReaderFactory> s3ReaderFactory_;
 };
 
 } // namespace facebook::velox::connector::clp

@@ -14,6 +14,7 @@ target_include_directories(clp_connector_search_archive
 
 target_link_libraries(clp_connector_search_archive
         PRIVATE
+        clp_connector_s3_auth
         clp_s::archive_reader
         clp_s::clp_dependencies
         clp_s::io

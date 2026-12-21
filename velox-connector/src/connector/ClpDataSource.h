@@ -28,8 +28,6 @@ class BaseColumnReader;
 
 namespace facebook::velox::connector::clp {
 
-class ClpS3AuthProviderBase;
-
 class ClpDataSource : public DataSource {
  public:
   ClpDataSource(
@@ -72,7 +70,6 @@ class ClpDataSource : public DataSource {
       const TypePtr& columnType,
       const std::string& parentName);
 
-  ClpConfig::StorageType storageType_;
   velox::memory::MemoryPool* pool_;
   RowTypePtr outputType_;
   std::set<std::string> columnUntypedNames_;
@@ -82,7 +79,7 @@ class ClpDataSource : public DataSource {
   std::vector<search_lib::Field> fields_;
 
   std::unique_ptr<search_lib::BaseClpCursor> cursor_;
-  std::shared_ptr<ClpS3AuthProviderBase> s3AuthProvider_;
+  std::shared_ptr<const s3::ReaderFactory> s3ReaderFactory_;
 };
 
 } // namespace facebook::velox::connector::clp

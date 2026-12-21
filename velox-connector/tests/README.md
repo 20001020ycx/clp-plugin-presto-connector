@@ -30,7 +30,7 @@ in general: another dependency is fine as long as this project can build it on i
 now means fetching it here the way that gtest is fetched.
 
 Keep the pure logic in such a header and let the Velox-facing caller wrap it: `ClpS3Url.h` holds
-URL construction while `ClpPackageS3AuthProvider` keeps the `VELOX_CHECK` and the config reads.
+URL construction while `ClpConfig` keeps the `VELOX_CHECK` and the config reads.
 
 There is nothing to remember, because the build enforces it: reaching for a Velox header from here
 fails to compile, since this project does not add Velox to the include path.

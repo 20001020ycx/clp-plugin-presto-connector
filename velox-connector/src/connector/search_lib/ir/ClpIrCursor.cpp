@@ -73,10 +73,6 @@ VectorPtr ClpIrCursor::createVector(
 }
 
 ErrorCode ClpIrCursor::loadSplit() {
-  auto networkAuthOption = inputSource_ == InputSource::Filesystem
-      ? NetworkAuthOption{.method = AuthMethod::None}
-      : NetworkAuthOption{.method = AuthMethod::S3PresignedUrlV4};
-
   search::ast::SetTimestampLiteralPrecision timestampPrecisionPass{
       search::ast::TimestampLiteral::Precision::Milliseconds};
   expr_ = timestampPrecisionPass.run(expr_);
@@ -93,8 +89,9 @@ ErrorCode ClpIrCursor::loadSplit() {
   }
   auto queryHandler = std::move(queryHandlerResult).value();
 
-  auto irPath = get_path_object_for_raw_path(splitPath_);
-  irReader_ = try_create_reader(irPath, networkAuthOption);
+  irReader_ = s3ReaderFactory_
+      ? s3ReaderFactory_->open(splitPath_)
+      : try_create_reader(get_path_object_for_raw_path(splitPath_), {});
   if (nullptr == irReader_) {
     VLOG(2) << "Failed to create IR reader";
     return ErrorCode::InternalError;
@@ -115,6 +112,7 @@ ErrorCode ClpIrCursor::loadSplit() {
   auto deserializerResult = ::clp::ffi::ir_stream::make_deserializer(
       *irReaderZstdWrapper_, std::move(irHandler), std::move(queryHandler));
   if (deserializerResult.has_error()) {
+    VELOX_CHECK(!s3ReaderFactory_, "Failed to open S3 IR stream.");
     auto error = deserializerResult.error();
     VLOG(2) << "Failed to create deserializer for deserialization, error: "
             << error.message();

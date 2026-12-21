@@ -12,11 +12,11 @@
  * limitations under the License.
  */
 
-#include "connector/search_lib/ClpS3Url.h"
+#include "connector/s3/ClpS3Url.h"
 
 #include <gtest/gtest.h>
 
-namespace facebook::velox::connector::clp::search_lib {
+namespace facebook::velox::connector::clp::s3 {
 namespace {
 
 constexpr const char* kSplitPath = "archives/default/abc123";
@@ -61,4 +61,4 @@ TEST(ClpS3UrlTest, normalizeEndPointDropsAtMostOneSlash) {
 }
 
 } // namespace
-} // namespace facebook::velox::connector::clp::search_lib
+} // namespace facebook::velox::connector::clp::s3

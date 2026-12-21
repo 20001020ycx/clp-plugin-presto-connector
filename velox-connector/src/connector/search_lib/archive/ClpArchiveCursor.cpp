@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include <filesystem>
 #include <glog/logging.h>
 #include <utility>
 
@@ -56,9 +57,9 @@ void restrictTimestampFilters(Expression& expr) {
 } // namespace
 
 ClpArchiveCursor::ClpArchiveCursor(
-    clp_s::InputSource inputSource,
+    std::shared_ptr<const s3::ReaderFactory> s3ReaderFactory,
     std::string_view splitPath)
-    : BaseClpCursor(inputSource, splitPath),
+    : BaseClpCursor(std::move(s3ReaderFactory), splitPath),
       filteredRowIndices_(std::make_shared<std::vector<uint64_t>>()) {}
 
 ClpArchiveCursor::~ClpArchiveCursor() = default;
@@ -138,17 +139,24 @@ ClpArchiveCursor::getProjectedColumns() const {
 }
 
 ErrorCode ClpArchiveCursor::loadSplit() {
-  auto networkAuthOption = inputSource_ == InputSource::Filesystem
-      ? NetworkAuthOption{.method = AuthMethod::None}
-      : NetworkAuthOption{.method = AuthMethod::S3PresignedUrlV4};
-
-  try {
-    archiveReader_ = std::make_shared<ArchiveReader>(
-        get_path_object_for_raw_path(splitPath_),
-        ArchiveReader::Options{.network_auth = networkAuthOption});
-  } catch (std::exception& e) {
-    VLOG(2) << "Failed to open archive file: " << e.what();
-    return ErrorCode::InternalError;
+  if (s3ReaderFactory_) {
+    const auto archiveId = std::filesystem::path{splitPath_}.filename().string();
+    VELOX_CHECK(!archiveId.empty(), "Invalid S3 archive path.");
+    auto reader = s3ReaderFactory_->open(splitPath_);
+    try {
+      archiveReader_ = std::make_shared<ArchiveReader>(
+          std::move(reader), archiveId, ArchiveReader::Options{});
+    } catch (const std::exception&) {
+      VELOX_FAIL("Failed to open S3 archive.");
+    }
+  } else {
+    try {
+      archiveReader_ = std::make_shared<ArchiveReader>(
+          get_path_object_for_raw_path(splitPath_), ArchiveReader::Options{});
+    } catch (const std::exception& e) {
+      VLOG(2) << "Failed to open archive file: " << e.what();
+      return ErrorCode::InternalError;
+    }
   }
 
   auto timestampDict = archiveReader_->get_timestamp_dictionary();
@@ -235,6 +243,7 @@ ErrorCode ClpArchiveCursor::loadSplit() {
   }
 
   if (auto const result = archiveReader_->read_metadata(); result.has_error()) {
+    VELOX_CHECK(!s3ReaderFactory_, "Failed to read S3 archive metadata.");
     VLOG(2) << "Failed to read archive metadata: " << result.error().message();
     return ErrorCode::InternalError;
   }
