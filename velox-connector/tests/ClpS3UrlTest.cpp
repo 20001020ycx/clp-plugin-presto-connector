@@ -53,11 +53,10 @@ TEST(ClpS3UrlTest, trailingSlashOnEndPointIsNotDoubled) {
   EXPECT_EQ(constructS3Url("http://minio:9000/", "", "a"), "http://minio:9000/a");
 }
 
-TEST(ClpS3UrlTest, normalizeEndPointDropsAtMostOneSlash) {
-  EXPECT_EQ(normalizeS3EndPoint("http://minio:9000"), "http://minio:9000");
-  EXPECT_EQ(normalizeS3EndPoint("http://minio:9000/"), "http://minio:9000");
-  EXPECT_EQ(normalizeS3EndPoint("http://minio:9000//"), "http://minio:9000/");
-  EXPECT_EQ(normalizeS3EndPoint(""), "");
+TEST(ClpS3UrlTest, extraTrailingSlashDoesNotCreateAnEmptyBucket) {
+  EXPECT_EQ(
+      constructS3Url("http://minio:9000//", "fixtures", "logs/file.clps"),
+      "http://minio:9000/fixtures/logs/file.clps");
 }
 
 } // namespace

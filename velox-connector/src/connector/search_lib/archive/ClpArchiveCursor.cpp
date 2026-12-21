@@ -243,7 +243,6 @@ ErrorCode ClpArchiveCursor::loadSplit() {
   }
 
   if (auto const result = archiveReader_->read_metadata(); result.has_error()) {
-    VELOX_CHECK(!s3ReaderFactory_, "Failed to read S3 archive metadata.");
     VLOG(2) << "Failed to read archive metadata: " << result.error().message();
     return ErrorCode::InternalError;
   }
