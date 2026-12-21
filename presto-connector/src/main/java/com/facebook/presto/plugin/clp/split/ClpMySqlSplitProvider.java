@@ -11,6 +11,7 @@
  */
 package com.facebook.presto.plugin.clp.split;
 
+import static com.facebook.presto.plugin.clp.ClpErrorCode.CLP_UNSUPPORTED_SPLIT_SOURCE;
 import static com.facebook.presto.plugin.clp.ClpSplit.SplitType.ARCHIVE;
 import static java.lang.String.format;
 
@@ -23,12 +24,14 @@ import java.util.List;
 import javax.inject.Inject;
 
 import com.facebook.airlift.log.Logger;
+import com.facebook.presto.spi.PrestoException;
 import com.google.common.collect.ImmutableList;
 
 import com.facebook.presto.plugin.clp.ClpConfig;
 import com.facebook.presto.plugin.clp.ClpSplit;
 import com.facebook.presto.plugin.clp.ClpTableHandle;
 import com.facebook.presto.plugin.clp.ClpTableLayoutHandle;
+import com.facebook.presto.plugin.clp.metadata.ClpMySqlSchema;
 
 public class ClpMySqlSplitProvider implements ClpSplitProvider {
     // Column names
@@ -47,6 +50,7 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
     private static final Logger log = Logger.get(ClpMySqlSplitProvider.class);
 
     private final ClpConfig config;
+    private final ClpMySqlSchema schema = new ClpMySqlSchema();
 
     @Inject
     public ClpMySqlSplitProvider(ClpConfig config) {
@@ -74,6 +78,12 @@ public class ClpMySqlSplitProvider implements ClpSplitProvider {
         log.debug("Query for archive: %s", archivePathQuery);
 
         try (Connection connection = getConnection()) {
+            if (schema.usesSharedTables(connection, config.getMetadataTablePrefix())) {
+                throw new PrestoException(
+                        CLP_UNSUPPORTED_SPLIT_SOURCE,
+                        "Reading archives from shared CLP metadata tables is not supported yet"
+                );
+            }
             // Fetch archive IDs and create splits
             try (
                     PreparedStatement statement = connection.prepareStatement(archivePathQuery);

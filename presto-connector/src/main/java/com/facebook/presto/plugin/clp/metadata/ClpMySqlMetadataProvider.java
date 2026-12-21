@@ -12,6 +12,7 @@
 package com.facebook.presto.plugin.clp.metadata;
 
 import static java.lang.String.format;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -52,9 +53,17 @@ public class ClpMySqlMetadataProvider implements ClpMetadataProvider {
             DATASETS_TABLE_SUFFIX
     );
 
+    private static final String SQL_SELECT_SHARED_DATASETS
+            = "SELECT name, archive_storage_path AS archive_storage_directory"
+                    + " FROM `%sdatasets` WHERE is_deleted = FALSE";
+    private static final String SQL_SELECT_SHARED_COLUMNS = "SELECT c.name, c.type"
+            + " FROM `%1$scolumn_metadata` c JOIN `%1$sdatasets` d ON d.id = c.dataset_id"
+            + " WHERE d.name = ? AND d.is_deleted = FALSE";
+
     private static final Logger log = Logger.get(ClpMySqlMetadataProvider.class);
 
     private final ClpConfig config;
+    private final ClpMySqlSchema schema = new ClpMySqlSchema();
 
     @Inject
     public ClpMySqlMetadataProvider(ClpConfig config) {
@@ -69,26 +78,29 @@ public class ClpMySqlMetadataProvider implements ClpMetadataProvider {
 
     @Override
     public List<ClpColumnHandle> listColumnHandles(SchemaTableName schemaTableName) {
-        String query = format(
-                SQL_SELECT_COLUMN_METADATA_TEMPLATE,
-                config.getMetadataTablePrefix(),
-                schemaTableName.getTableName()
-        );
+        String prefix = config.getMetadataTablePrefix();
+        String tableName = schemaTableName.getTableName();
         ClpSchemaTree schemaTree = new ClpSchemaTree(config.isPolymorphicTypeEnabled());
-        try (
-                Connection connection = getConnection();
-                PreparedStatement statement = connection.prepareStatement(query)
-        ) {
-            try (ResultSet resultSet = statement.executeQuery()) {
-                while (resultSet.next()) {
-                    schemaTree.addColumn(
-                            resultSet.getString(COLUMN_METADATA_TABLE_COLUMN_NAME),
-                            resultSet.getByte(COLUMN_METADATA_TABLE_COLUMN_TYPE)
-                    );
+        try (Connection connection = getConnection()) {
+            boolean shared = schema.usesSharedTables(connection, prefix);
+            String query = shared ? format(SQL_SELECT_SHARED_COLUMNS, prefix)
+                    : format(SQL_SELECT_COLUMN_METADATA_TEMPLATE, prefix, tableName);
+            try (PreparedStatement statement = connection.prepareStatement(query)) {
+                if (shared) {
+                    statement.setString(1, tableName);
+                }
+                try (ResultSet rows = statement.executeQuery()) {
+                    while (rows.next()) {
+                        String name = shared ? new String(
+                                rows.getBytes(COLUMN_METADATA_TABLE_COLUMN_NAME),
+                                UTF_8
+                        ) : rows.getString(COLUMN_METADATA_TABLE_COLUMN_NAME);
+                        schemaTree.addColumn(name, rows.getByte(COLUMN_METADATA_TABLE_COLUMN_TYPE));
+                    }
                 }
             }
         } catch (SQLException e) {
-            log.warn("Failed to load table schema for %s: %s", schemaTableName.getTableName(), e);
+            log.warn("Failed to load table schema for %s: %s", tableName, e);
         }
         return schemaTree.collectColumnHandles();
     }
@@ -96,11 +108,11 @@ public class ClpMySqlMetadataProvider implements ClpMetadataProvider {
     @Override
     public List<ClpTableHandle> listTableHandles(String schemaName) {
         ImmutableList.Builder<ClpTableHandle> tableHandles = new ImmutableList.Builder<>();
-        String query = format(SQL_SELECT_DATASETS_TEMPLATE, config.getMetadataTablePrefix());
+        String prefix = config.getMetadataTablePrefix();
         try (
                 Connection connection = getConnection();
                 Statement statement = connection.createStatement();
-                ResultSet resultSet = statement.executeQuery(query)
+                ResultSet resultSet = statement.executeQuery(getDatasetsQuery(connection, prefix))
         ) {
             while (resultSet.next()) {
                 String tableName = resultSet.getString(DATASETS_TABLE_COLUMN_NAME);
@@ -125,6 +137,12 @@ public class ClpMySqlMetadataProvider implements ClpMetadataProvider {
             log.warn("Failed to load table names: %s", e);
         }
         return tableHandles.build();
+    }
+
+    private String getDatasetsQuery(Connection connection, String prefix) {
+        String template = schema.usesSharedTables(connection, prefix) ? SQL_SELECT_SHARED_DATASETS
+                : SQL_SELECT_DATASETS_TEMPLATE;
+        return format(template, prefix);
     }
 
     private Connection getConnection() throws SQLException {
