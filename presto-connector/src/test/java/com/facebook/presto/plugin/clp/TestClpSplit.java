@@ -16,11 +16,13 @@ import static com.facebook.presto.plugin.clp.ClpMetadataDbSetUp.ARCHIVES_STORAGE
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.lang.String.format;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertThrows;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import com.facebook.presto.spi.PrestoException;
 import com.facebook.presto.spi.SchemaTableName;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -89,6 +91,18 @@ public class TestClpSplit {
         if (null != mockMetadataDatabase) {
             mockMetadataDatabase.teardown();
         }
+    }
+
+    @Test
+    public void testMissingLegacyArchivesTableFailsScan() {
+        ClpTableLayoutHandle layout = new ClpTableLayoutHandle(
+                new ClpTableHandle(
+                        new SchemaTableName(DEFAULT_SCHEMA_NAME, "missing"),
+                        ARCHIVES_STORAGE_DIRECTORY_BASE + "missing"
+                ),
+                Optional.empty()
+        );
+        assertThrows(PrestoException.class, () -> clpSplitProvider.listSplits(layout));
     }
 
     @Test

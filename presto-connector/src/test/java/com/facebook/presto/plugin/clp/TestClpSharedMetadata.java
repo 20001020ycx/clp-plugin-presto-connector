@@ -22,7 +22,6 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,7 +30,6 @@ import com.facebook.presto.spi.SchemaTableName;
 import org.testng.annotations.Test;
 
 import com.facebook.presto.plugin.clp.metadata.ClpMySqlMetadataProvider;
-import com.facebook.presto.plugin.clp.split.ClpMySqlSplitProvider;
 
 public class TestClpSharedMetadata {
     @Test
@@ -82,12 +80,6 @@ public class TestClpSharedMetadata {
             );
             assertTrue(
                     provider.listColumnHandles(new SchemaTableName("default", "retired")).isEmpty()
-            );
-
-            ClpTableLayoutHandle layout = new ClpTableLayoutHandle(table, Optional.empty());
-            assertThrows(
-                    PrestoException.class,
-                    () -> new ClpMySqlSplitProvider(config).listSplits(layout)
             );
         }
     }
