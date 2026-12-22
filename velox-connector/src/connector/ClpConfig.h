@@ -16,42 +16,41 @@
 
 #pragma once
 
+#include <memory>
+
 namespace facebook::velox::config {
 class ConfigBase;
-} // namespace facebook::velox::config
+}  // namespace facebook::velox::config
 
 namespace facebook::velox::connector::clp {
-
 class ClpS3AuthProviderBase;
 
 class ClpConfig {
- public:
-  enum class S3AuthProvider {
-    kClpPackage,
-  };
+public:
+    enum class S3AuthProvider {
+        kClpPackage,
+    };
 
-  enum class StorageType {
-    kFs,
-    kS3,
-  };
+    enum class StorageType {
+        kFs,
+        kS3,
+    };
 
-  static constexpr const char* kAuthProvider = "clp.s3-auth-provider";
-  static constexpr const char* kStorageType = "clp.storage-type";
+    static constexpr char const* kAuthProvider = "clp.s3-auth-provider";
+    static constexpr char const* kStorageType = "clp.storage-type";
 
-  explicit ClpConfig(std::shared_ptr<const config::ConfigBase> config);
+    explicit ClpConfig(std::shared_ptr<config::ConfigBase const> config);
 
-  [[nodiscard]] const std::shared_ptr<const config::ConfigBase>& config()
-      const {
-    return config_;
-  }
+    [[nodiscard]] std::shared_ptr<config::ConfigBase const> const& config() const {
+        return config_;
+    }
 
-  StorageType storageType() const;
-  std::shared_ptr<ClpS3AuthProviderBase> s3AuthProvider() const;
+    StorageType storageType() const;
+    std::shared_ptr<ClpS3AuthProviderBase> s3AuthProvider() const;
 
- private:
-  std::shared_ptr<const config::ConfigBase> config_;
-  std::shared_ptr<ClpS3AuthProviderBase> s3AuthProvider_;
-  StorageType storageType_;
+private:
+    std::shared_ptr<config::ConfigBase const> config_;
+    std::shared_ptr<ClpS3AuthProviderBase> s3AuthProvider_;
+    StorageType storageType_;
 };
-
-} // namespace facebook::velox::connector::clp
+}  // namespace facebook::velox::connector::clp

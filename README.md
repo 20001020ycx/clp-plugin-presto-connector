@@ -238,12 +238,12 @@ Clone with `--recurse-submodules`, or run `git submodule update --init --recursi
 | `task presto-connector:test` | Run coordinator unit tests |
 | `task velox-connector:test` | Run standalone C++ unit tests |
 | `task integration-tests:run` | Build, start, test, and stop a real Presto cluster |
-| `task lint:check` | Run the Java, Python, and YAML checks |
+| `task lint:check` | Run the C++, Java, Python, and YAML checks |
 | `task lint:fix` | Apply available lint fixes and run the remaining checks |
 
 The [coordinator guide](presto-connector/README.md) and [worker guide](velox-connector/README.md) describe their build requirements. Java builds require JDK 17; native builds require a C++20 toolchain and the dependencies listed in the worker guide. The [standalone C++ tests](velox-connector/tests/README.md) cover logic independent of Velox; the integration suite covers execution through both plugins.
 
-When adding YAML files, include their paths in the `yamllint` command in [taskfiles/lint.yaml](taskfiles/lint.yaml). Run the relevant tests and lint checks before submitting a pull request.
+When adding YAML files, include their paths in the `yamllint` command in [taskfiles/lint.yaml](taskfiles/lint.yaml). When including headers from a new C++ library, add its path prefix to the library group in [velox-connector/.clang-format](velox-connector/.clang-format). Run the relevant tests and lint checks before submitting a pull request.
 
 ## Learn more and get help
 

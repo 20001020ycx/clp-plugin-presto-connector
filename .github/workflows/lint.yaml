@@ -46,6 +46,9 @@ jobs:
         with:
           version: "0.11.3"
 
+      - name: "Lint C++ files"
+        run: "task lint:check-cpp-format"
+
       - name: "Lint .py files"
         run: "task lint:check-py"
 
