@@ -11,6 +11,8 @@
  */
 package com.facebook.presto.plugin.clp.optimization;
 
+import static java.util.Objects.requireNonNull;
+
 import java.util.Set;
 import javax.inject.Inject;
 
@@ -18,19 +20,23 @@ import com.facebook.presto.spi.ConnectorPlanOptimizer;
 import com.facebook.presto.spi.connector.ConnectorPlanOptimizerProvider;
 import com.facebook.presto.spi.function.FunctionMetadataManager;
 import com.facebook.presto.spi.function.StandardFunctionResolution;
+import com.facebook.presto.spi.relation.DomainTranslator;
 import com.google.common.collect.ImmutableSet;
 
 public class ClpPlanOptimizerProvider implements ConnectorPlanOptimizerProvider {
     private final FunctionMetadataManager functionManager;
     private final StandardFunctionResolution functionResolution;
+    private final DomainTranslator domainTranslator;
 
     @Inject
     public ClpPlanOptimizerProvider(
             FunctionMetadataManager functionManager,
-            StandardFunctionResolution functionResolution
+            StandardFunctionResolution functionResolution,
+            DomainTranslator domainTranslator
     ) {
         this.functionManager = functionManager;
         this.functionResolution = functionResolution;
+        this.domainTranslator = requireNonNull(domainTranslator, "domainTranslator is null");
     }
 
     @Override
@@ -40,6 +46,8 @@ public class ClpPlanOptimizerProvider implements ConnectorPlanOptimizerProvider 
 
     @Override
     public Set<ConnectorPlanOptimizer> getPhysicalPlanOptimizers() {
-        return ImmutableSet.of(new ClpComputePushDown(functionManager, functionResolution));
+        return ImmutableSet.of(
+                new ClpComputePushDown(functionManager, functionResolution, domainTranslator)
+        );
     }
 }

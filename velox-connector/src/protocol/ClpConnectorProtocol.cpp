@@ -14,42 +14,40 @@
 
 #include "protocol/ClpConnectorProtocol.h"
 
-#include <folly/lang/Bits.h>
 #include <sstream>
 
+#include <folly/lang/Bits.h>
+
 namespace facebook::presto::protocol::clp {
-
 namespace {
-
 // Java's CodecUtils.writeUtf8String: 2-byte big-endian length + standard UTF-8 bytes.
 std::string readUtf8String(std::istringstream& in) {
-  uint16_t length{};
-  in.read(reinterpret_cast<char*>(&length), sizeof(length));
-  VELOX_CHECK(false == in.fail(), "Failed to read UTF length: insufficient bytes");
-  length = folly::Endian::big(length);
+    uint16_t length{};
+    in.read(reinterpret_cast<char*>(&length), sizeof(length));
+    VELOX_CHECK(false == in.fail(), "Failed to read UTF length: insufficient bytes");
+    length = folly::Endian::big(length);
 
-  std::string result(length, '\0');
-  in.read(&result[0], length);
-  VELOX_CHECK(false == in.fail(), "Failed to read UTF body: insufficient bytes");
-  return result;
+    std::string result(length, '\0');
+    in.read(&result[0], length);
+    VELOX_CHECK(false == in.fail(), "Failed to read UTF body: insufficient bytes");
+    return result;
 }
 
 int32_t readInt(std::istringstream& in) {
-  uint32_t value{};
-  in.read(reinterpret_cast<char*>(&value), sizeof(value));
-  VELOX_CHECK(false == in.fail(), "Failed to read int: insufficient bytes");
-  value = folly::Endian::big(value);
-  return static_cast<int32_t>(value);
+    uint32_t value{};
+    in.read(reinterpret_cast<char*>(&value), sizeof(value));
+    VELOX_CHECK(false == in.fail(), "Failed to read int: insufficient bytes");
+    value = folly::Endian::big(value);
+    return static_cast<int32_t>(value);
 }
 
 bool readBoolean(std::istringstream& in) {
-  char byte{};
-  in.read(&byte, sizeof(byte));
-  VELOX_CHECK(false == in.fail(), "Failed to read boolean: insufficient bytes");
-  return byte != 0;
+    char byte{};
+    in.read(&byte, sizeof(byte));
+    VELOX_CHECK(false == in.fail(), "Failed to read boolean: insufficient bytes");
+    return byte != 0;
 }
-
-} // namespace
+}  // namespace
 
 // ClpColumnHandle
 // Wire format (Java ClpColumnHandleCodec):
@@ -58,16 +56,17 @@ bool readBoolean(std::istringstream& in) {
 //   columnTypeSignature : CodecUtils.writeUtf8String
 
 void ClpConnectorProtocol::deserialize(
-    const std::string& binaryData,
-    std::shared_ptr<ColumnHandle>& proto) const {
-  std::istringstream in(binaryData);
-  auto handle = std::make_shared<ClpColumnHandle>();
+        std::string const& binaryData,
+        std::shared_ptr<ColumnHandle>& proto
+) const {
+    std::istringstream in(binaryData);
+    auto handle = std::make_shared<ClpColumnHandle>();
 
-  handle->columnName = readUtf8String(in);
-  handle->originalColumnName = readUtf8String(in);
-  handle->columnType = readUtf8String(in);
+    handle->columnName = readUtf8String(in);
+    handle->originalColumnName = readUtf8String(in);
+    handle->columnType = readUtf8String(in);
 
-  proto = handle;
+    proto = handle;
 }
 
 // ClpSplit
@@ -78,23 +77,25 @@ void ClpConnectorProtocol::deserialize(
 //   [kqlQuery]      : CodecUtils.writeUtf8String, if present
 
 void ClpConnectorProtocol::deserialize(
-    const std::string& binaryData,
-    std::shared_ptr<ConnectorSplit>& proto) const {
-  std::istringstream in(binaryData);
-  auto handle = std::make_shared<ClpSplit>();
+        std::string const& binaryData,
+        std::shared_ptr<ConnectorSplit>& proto
+) const {
+    std::istringstream in(binaryData);
+    auto handle = std::make_shared<ClpSplit>();
 
-  handle->path = readUtf8String(in);
-  int typeOrdinal = readInt(in);
-  VELOX_CHECK(
-      typeOrdinal >= 0 && typeOrdinal <= 1,
-      "Invalid ClpSplit type ordinal: {}",
-      typeOrdinal);
-  handle->type = static_cast<SplitType>(typeOrdinal);
-  if (readBoolean(in)) {
-    handle->kqlQuery = std::make_shared<String>(readUtf8String(in));
-  }
+    handle->path = readUtf8String(in);
+    int typeOrdinal = readInt(in);
+    VELOX_CHECK(
+            typeOrdinal >= 0 && typeOrdinal <= 1,
+            "Invalid ClpSplit type ordinal: {}",
+            typeOrdinal
+    );
+    handle->type = static_cast<SplitType>(typeOrdinal);
+    if (readBoolean(in)) {
+        handle->kqlQuery = std::make_shared<String>(readUtf8String(in));
+    }
 
-  proto = handle;
+    proto = handle;
 }
 
 // ClpTableHandle
@@ -104,20 +105,21 @@ void ClpConnectorProtocol::deserialize(
 //   tablePath  : CodecUtils.writeUtf8String
 
 static void deserializeClpTableHandle(std::istringstream& in, ClpTableHandle& table) {
-  table.schemaTableName.schema = readUtf8String(in);
-  table.schemaTableName.table = readUtf8String(in);
-  table.tablePath = readUtf8String(in);
+    table.schemaTableName.schema = readUtf8String(in);
+    table.schemaTableName.table = readUtf8String(in);
+    table.tablePath = readUtf8String(in);
 }
 
 void ClpConnectorProtocol::deserialize(
-    const std::string& binaryData,
-    std::shared_ptr<ConnectorTableHandle>& proto) const {
-  std::istringstream in(binaryData);
-  auto handle = std::make_shared<ClpTableHandle>();
+        std::string const& binaryData,
+        std::shared_ptr<ConnectorTableHandle>& proto
+) const {
+    std::istringstream in(binaryData);
+    auto handle = std::make_shared<ClpTableHandle>();
 
-  deserializeClpTableHandle(in, *handle);
+    deserializeClpTableHandle(in, *handle);
 
-  proto = handle;
+    proto = handle;
 }
 
 // ClpTableLayoutHandle
@@ -129,36 +131,37 @@ void ClpConnectorProtocol::deserialize(
 //   [metadataSql]        : CodecUtils.writeUtf8String, if present
 
 void ClpConnectorProtocol::deserialize(
-    const std::string& binaryData,
-    std::shared_ptr<ConnectorTableLayoutHandle>& proto) const {
-  std::istringstream in(binaryData);
-  auto handle = std::make_shared<ClpTableLayoutHandle>();
+        std::string const& binaryData,
+        std::shared_ptr<ConnectorTableLayoutHandle>& proto
+) const {
+    std::istringstream in(binaryData);
+    auto handle = std::make_shared<ClpTableLayoutHandle>();
 
-  deserializeClpTableHandle(in, handle->table);
+    deserializeClpTableHandle(in, handle->table);
 
-  // kqlQuery (optional)
-  if (readBoolean(in)) {
-    handle->kqlQuery = std::make_shared<String>(readUtf8String(in));
-  }
+    // kqlQuery (optional)
+    if (readBoolean(in)) {
+        handle->kqlQuery = std::make_shared<String>(readUtf8String(in));
+    }
 
-  // Discard any metadata SQL sent by an older coordinator.
-  if (readBoolean(in)) {
-    static_cast<void>(readUtf8String(in));
-  }
+    // Discard any metadata SQL sent by an older coordinator.
+    if (readBoolean(in)) {
+        static_cast<void>(readUtf8String(in));
+    }
 
-  proto = handle;
+    proto = handle;
 }
 
 // ClpTransactionHandle
 // Wire format (Java ClpTransactionHandleCodec): 0 bytes (empty payload).
 
 void ClpConnectorProtocol::deserialize(
-    const std::string& binaryData,
-    std::shared_ptr<ConnectorTransactionHandle>& proto) const {
-  auto handle = std::make_shared<ClpTransactionHandle>();
-  handle->instance = {};
+        std::string const& binaryData,
+        std::shared_ptr<ConnectorTransactionHandle>& proto
+) const {
+    auto handle = std::make_shared<ClpTransactionHandle>();
+    handle->instance = {};
 
-  proto = handle;
+    proto = handle;
 }
-
-} // namespace facebook::presto::protocol::clp
+}  // namespace facebook::presto::protocol::clp

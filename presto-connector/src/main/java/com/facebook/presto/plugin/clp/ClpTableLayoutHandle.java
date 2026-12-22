@@ -13,23 +13,38 @@ package com.facebook.presto.plugin.clp;
 
 import static com.google.common.base.MoreObjects.toStringHelper;
 
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+import com.facebook.presto.common.predicate.Range;
 import com.facebook.presto.spi.ConnectorTableLayoutHandle;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.google.common.collect.ImmutableMap;
 
 public class ClpTableLayoutHandle implements ConnectorTableLayoutHandle {
     private final ClpTableHandle table;
     private final Optional<String> kqlQuery;
 
+    // The coordinator checks field eligibility when listing splits. Workers only need the KQL.
+    private final Map<String, Range> timestampRanges;
+
     @JsonCreator
     public ClpTableLayoutHandle(@JsonProperty("table")
     ClpTableHandle table, @JsonProperty("kqlQuery")
     Optional<String> kqlQuery) {
+        this(table, kqlQuery, ImmutableMap.of());
+    }
+
+    public ClpTableLayoutHandle(
+            ClpTableHandle table,
+            Optional<String> kqlQuery,
+            Map<String, Range> timestampRanges
+    ) {
         this.table = table;
         this.kqlQuery = kqlQuery;
+        this.timestampRanges = ImmutableMap.copyOf(timestampRanges);
     }
 
     @JsonProperty
@@ -38,21 +53,27 @@ public class ClpTableLayoutHandle implements ConnectorTableLayoutHandle {
     @JsonProperty
     public Optional<String> getKqlQuery() { return kqlQuery; }
 
+    public Map<String, Range> getTimestampRanges() { return timestampRanges; }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) { return true; }
         if (o == null || getClass() != o.getClass()) { return false; }
         ClpTableLayoutHandle that = (ClpTableLayoutHandle)o;
-        return Objects.equals(table, that.table) && Objects.equals(kqlQuery, that.kqlQuery);
+        return Objects.equals(table, that.table) && Objects.equals(kqlQuery, that.kqlQuery)
+                && timestampRanges.equals(that.timestampRanges);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(table, kqlQuery);
+        return Objects.hash(table, kqlQuery, timestampRanges);
     }
 
     @Override
     public String toString() {
-        return toStringHelper(this).add("table", table).add("kqlQuery", kqlQuery).toString();
+        return toStringHelper(this).add("table", table).add("kqlQuery", kqlQuery).add(
+                "timestampRanges",
+                timestampRanges
+        ).toString();
     }
 }

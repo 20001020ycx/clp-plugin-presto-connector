@@ -20,33 +20,30 @@
 
 namespace facebook::velox::config {
 class ConfigBase;
-} // namespace facebook::velox::config
+}  // namespace facebook::velox::config
 
 namespace facebook::velox::connector::clp {
-
 class ClpPackageS3AuthProvider : public ClpS3AuthProviderBase {
- public:
-  explicit ClpPackageS3AuthProvider(
-      std::shared_ptr<const config::ConfigBase> config)
-      : ClpS3AuthProviderBase(config) {}
+public:
+    explicit ClpPackageS3AuthProvider(std::shared_ptr<config::ConfigBase const> config)
+            : ClpS3AuthProviderBase(config) {}
 
-  static constexpr const char* kAccessKeyId = "clp.s3-access-key-id";
-  static constexpr const char* kBucket = "clp.s3-bucket";
-  static constexpr const char* kEndPoint = "clp.s3-end-point";
-  static constexpr const char* kSecretAccessKey = "clp.s3-secret-access-key";
-  static constexpr const char* kSessionToken = "clp.s3-session-token";
+    static constexpr char const* kAccessKeyId = "clp.s3-access-key-id";
+    static constexpr char const* kBucket = "clp.s3-bucket";
+    static constexpr char const* kEndPoint = "clp.s3-end-point";
+    static constexpr char const* kSecretAccessKey = "clp.s3-secret-access-key";
+    static constexpr char const* kSessionToken = "clp.s3-session-token";
 
-  static constexpr const char* kEnvAwsAccessKeyId = "AWS_ACCESS_KEY_ID";
-  static constexpr const char* kEnvAwsSecretAccessKey = "AWS_SECRET_ACCESS_KEY";
-  static constexpr const char* kEnvAwsSessionToken = "AWS_SESSION_TOKEN";
+    static constexpr char const* kEnvAwsAccessKeyId = "AWS_ACCESS_KEY_ID";
+    static constexpr char const* kEnvAwsSecretAccessKey = "AWS_SECRET_ACCESS_KEY";
+    static constexpr char const* kEnvAwsSessionToken = "AWS_SESSION_TOKEN";
 
-  std::string constructS3Url(std::string_view splitPath) override;
+    std::string constructS3Url(std::string_view splitPath) override;
 
-  bool exportAuthEnvironmentVariables() override;
+    bool exportAuthEnvironmentVariables() override;
 
- private:
-  std::string bucket_;
-  std::string endPoint_;
+private:
+    std::string bucket_;
+    std::string endPoint_;
 };
-
-} // namespace facebook::velox::connector::clp
+}  // namespace facebook::velox::connector::clp

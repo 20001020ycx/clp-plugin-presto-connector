@@ -19,26 +19,21 @@
 #include "velox/connectors/Connector.h"
 
 namespace facebook::velox::connector::clp {
-
 class ClpTableHandle : public ConnectorTableHandle {
- public:
-  ClpTableHandle(const std::string& connectorId, const std::string& tableName)
-      : ConnectorTableHandle(connectorId), tableName_(tableName) {}
+public:
+    ClpTableHandle(std::string const& connectorId, std::string const& tableName)
+            : ConnectorTableHandle(connectorId),
+              tableName_(tableName) {}
 
-  const std::string& name() const override {
-    return tableName_;
-  }
+    std::string const& name() const override { return tableName_; }
 
-  [[nodiscard]] const std::string& tableName() const {
-    return tableName_;
-  }
+    [[nodiscard]] std::string const& tableName() const { return tableName_; }
 
-  std::string toString() const override;
+    std::string toString() const override;
 
-  folly::dynamic serialize() const override;
+    folly::dynamic serialize() const override;
 
- private:
-  const std::string tableName_;
+private:
+    std::string const tableName_;
 };
-
-} // namespace facebook::velox::connector::clp
+}  // namespace facebook::velox::connector::clp

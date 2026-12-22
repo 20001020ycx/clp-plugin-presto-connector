@@ -21,24 +21,24 @@
 #include "velox/vector/LazyVector.h"
 
 namespace facebook::velox::connector::clp::search_lib {
-
 /// A custom Velox VectorLoader that populates Velox vectors with serialized
 /// JSON string from CLP column readers for the archive format.
 class ClpArchiveJsonStringVectorLoader : public VectorLoader {
- public:
-  ClpArchiveJsonStringVectorLoader(
-      clp_s::SchemaReader* schemaReader,
-      const std::shared_ptr<std::vector<uint64_t>>& filteredRowIndices);
+public:
+    ClpArchiveJsonStringVectorLoader(
+            clp_s::SchemaReader* schemaReader,
+            std::shared_ptr<std::vector<uint64_t>> const& filteredRowIndices
+    );
 
- private:
-  clp_s::SchemaReader* schemaReader_;
-  std::shared_ptr<std::vector<uint64_t>> filteredRowIndices_;
+private:
+    clp_s::SchemaReader* schemaReader_;
+    std::shared_ptr<std::vector<uint64_t>> filteredRowIndices_;
 
-  void loadInternal(
-      RowSet rows,
-      ValueHook* hook,
-      vector_size_t resultSize,
-      VectorPtr* result) override;
+    void loadInternal(
+            RowSet rows,
+            ValueHook* hook,
+            vector_size_t resultSize,
+            VectorPtr* result
+    ) override;
 };
-
-} // namespace facebook::velox::connector::clp::search_lib
+}  // namespace facebook::velox::connector::clp::search_lib

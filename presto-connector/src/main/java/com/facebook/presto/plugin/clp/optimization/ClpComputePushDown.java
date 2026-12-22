@@ -30,6 +30,7 @@ import com.facebook.presto.spi.plan.FilterNode;
 import com.facebook.presto.spi.plan.PlanNode;
 import com.facebook.presto.spi.plan.PlanNodeIdAllocator;
 import com.facebook.presto.spi.plan.TableScanNode;
+import com.facebook.presto.spi.relation.DomainTranslator;
 import com.facebook.presto.spi.relation.RowExpression;
 import com.facebook.presto.spi.relation.VariableReferenceExpression;
 
@@ -41,13 +42,16 @@ public class ClpComputePushDown implements ConnectorPlanOptimizer {
     private static final Logger log = Logger.get(ClpComputePushDown.class);
     private final FunctionMetadataManager functionManager;
     private final StandardFunctionResolution functionResolution;
+    private final DomainTranslator domainTranslator;
 
     public ClpComputePushDown(
             FunctionMetadataManager functionManager,
-            StandardFunctionResolution functionResolution
+            StandardFunctionResolution functionResolution,
+            DomainTranslator domainTranslator
     ) {
         this.functionManager = requireNonNull(functionManager, "functionManager is null");
         this.functionResolution = requireNonNull(functionResolution, "functionResolution is null");
+        this.domainTranslator = requireNonNull(domainTranslator, "domainTranslator is null");
     }
 
     @Override
@@ -57,14 +61,16 @@ public class ClpComputePushDown implements ConnectorPlanOptimizer {
             VariableAllocator variableAllocator,
             PlanNodeIdAllocator idAllocator
     ) {
-        return rewriteWith(new Rewriter(idAllocator), maxSubplan);
+        return rewriteWith(new Rewriter(idAllocator, session), maxSubplan);
     }
 
     private class Rewriter extends ConnectorPlanRewriter<Void> {
         private final PlanNodeIdAllocator idAllocator;
+        private final ConnectorSession session;
 
-        public Rewriter(PlanNodeIdAllocator idAllocator) {
+        public Rewriter(PlanNodeIdAllocator idAllocator, ConnectorSession session) {
             this.idAllocator = idAllocator;
+            this.session = session;
         }
 
         @Override
@@ -81,10 +87,12 @@ public class ClpComputePushDown implements ConnectorPlanOptimizer {
             Map<VariableReferenceExpression, ColumnHandle> assignments = tableScanNode
                     .getAssignments();
 
-            ClpExpression clpExpression = filterNode.getPredicate().accept(
-                    new ClpFilterToKqlConverter(functionResolution, functionManager, assignments),
-                    null
+            ClpFilterToKqlConverter converter = new ClpFilterToKqlConverter(
+                    functionResolution,
+                    functionManager,
+                    assignments
             );
+            ClpExpression clpExpression = filterNode.getPredicate().accept(converter, null);
             Optional<String> kqlQuery = clpExpression.getPushDownExpression();
             Optional<RowExpression> remainingPredicate = clpExpression.getRemainingExpression();
 
@@ -93,7 +101,13 @@ public class ClpComputePushDown implements ConnectorPlanOptimizer {
 
                 ClpTableLayoutHandle layoutHandle = new ClpTableLayoutHandle(
                         clpTableHandle,
-                        kqlQuery
+                        kqlQuery,
+                        ClpTimestampRangeExtractor.extract(
+                                domainTranslator,
+                                session,
+                                filterNode.getPredicate(),
+                                converter
+                        )
                 );
                 TableHandle newTableHandle = new TableHandle(
                         tableHandle.getConnectorId(),

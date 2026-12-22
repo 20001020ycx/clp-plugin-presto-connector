@@ -17,13 +17,11 @@
 #include "connector/ClpTableHandle.h"
 
 namespace facebook::velox::connector::clp {
-
 std::string ClpTableHandle::toString() const {
-  return ConnectorTableHandle::toString();
+    return ConnectorTableHandle::toString();
 }
 
 folly::dynamic ClpTableHandle::serialize() const {
-  return ConnectorTableHandle::serialize();
+    return ConnectorTableHandle::serialize();
 }
-
-} // namespace facebook::velox::connector::clp
+}  // namespace facebook::velox::connector::clp
