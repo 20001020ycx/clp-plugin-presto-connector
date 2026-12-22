@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <memory>
+
 namespace facebook::velox::config {
 class ConfigBase;
 } // namespace facebook::velox::config
