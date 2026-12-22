@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 from clp_presto_integration_tests.client import PrestoClient
 from clp_presto_integration_tests.cluster import wait_until_ready
@@ -25,6 +26,13 @@ _FIXTURE_DIR = Path(
     )
 )
 
+# How widely the randomized tests search. `pr` draws the same examples on every run, so that a pull
+# request fails only because of its own change. `nightly` draws new ones each time. Neither keeps an
+# example database, because the tests run from a read-only mount.
+settings.register_profile("pr", max_examples=50, derandomize=True, deadline=None, database=None)
+settings.register_profile("nightly", max_examples=300, deadline=None, database=None)
+settings.load_profile(os.environ.get("CLP_INTEGRATION_TEST_FUZZ_PROFILE", "pr"))
+
 
 @pytest.fixture(scope="session")
 def client() -> PrestoClient:
@@ -37,6 +45,12 @@ def client() -> PrestoClient:
     presto = PrestoClient(_COORDINATOR_HOST, _COORDINATOR_PORT)
     wait_until_ready(presto)
     return presto
+
+
+@pytest.fixture(scope="session")
+def fixture_dir() -> Path:
+    """The directory of fixture tables, each holding its archives and their source records."""
+    return _FIXTURE_DIR
 
 
 @pytest.fixture(scope="session")

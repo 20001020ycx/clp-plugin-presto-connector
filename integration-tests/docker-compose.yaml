@@ -130,6 +130,7 @@ services:
     environment:
       CLP_INTEGRATION_TEST_COORDINATOR_HOST: "coordinator"
       CLP_INTEGRATION_TEST_COORDINATOR_PORT: "8080"
+      CLP_INTEGRATION_TEST_FUZZ_PROFILE: "${CLP_INTEGRATION_TEST_FUZZ_PROFILE:-pr}"
       UV_PROJECT_ENVIRONMENT: "/venv"
     volumes:
       - ".:/integration-tests:ro"

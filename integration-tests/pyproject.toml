@@ -17,6 +17,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.130.0",
     "mypy>=1.16.0",
     "presto-python-client>=0.8.4",
     "pytest>=9.0.2",
@@ -46,6 +47,10 @@ extend = "../tools/yscope-dev-utils/exports/lint-configs/python/ruff.toml"
 extend-ignore = ["CPY001"]
 
 [tool.ruff.lint.per-file-ignores]
+"src/clp_presto_integration_tests/predicates.py" = [
+    "C901",  # `to_sql` and `evaluate` have one `match` arm for each predicate type
+    "PLR0911",  # and each arm returns
+]
 "src/clp_presto_integration_tests/cluster.py" = [
     "S607",  # `docker` and `bash` are resolved from PATH deliberately
 ]

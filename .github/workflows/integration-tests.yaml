@@ -20,6 +20,12 @@ on:
     # because it drives a real cluster; re-running it unchanged is how flakiness becomes visible.
     - cron: "15 0 * * *"
   workflow_dispatch:
+    inputs:
+      fuzz_profile:
+        description: "How widely the randomized tests search (see integration-tests/README.md)"
+        type: "choice"
+        options: ["pr", "nightly"]
+        default: "pr"
 
 concurrency:
   group: "${{github.workflow}}-${{github.ref}}"
@@ -87,6 +93,10 @@ jobs:
         run: "task integration-tests:up"
 
       - name: "Run the integration tests"
+        env:
+          # The scheduled run has no pull request waiting on it, so it searches more widely.
+          CLP_INTEGRATION_TEST_FUZZ_PROFILE: >-
+            ${{github.event_name == 'schedule' && 'nightly' || inputs.fuzz_profile || 'pr'}}
         run: "task integration-tests:test"
 
       - name: "Capture cluster logs on failure"
