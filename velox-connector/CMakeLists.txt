@@ -96,24 +96,9 @@ FetchContent_MakeAvailable(clp)
 list(APPEND CMAKE_PREFIX_PATH "${AWSSDK_ROOT}")
 find_package(AWSSDK REQUIRED COMPONENTS core)
 
-# ==============================================================================
-# Tests
-# ==============================================================================
-
-option(
-    CLP_PLUGIN_BUILD_TESTING
-    "Build the unit tests for the parts of the plugin that don't depend on Velox."
-    OFF
-)
+# Enable CTest before adding src so it regenerates test listings in all subdirectories.
+option(CLP_PLUGIN_BUILD_TESTING "Build tests that require the plugin's installed dependencies." OFF)
 if(CLP_PLUGIN_BUILD_TESTING)
-    FetchContent_Declare(
-        googletest
-        GIT_REPOSITORY "https://github.com/google/googletest.git"
-        GIT_TAG "v1.17.0"
-    )
-    set(INSTALL_GTEST OFF CACHE BOOL "Install googletest")
-    FetchContent_MakeAvailable(googletest)
-
     enable_testing()
 endif()
 
@@ -177,3 +162,7 @@ target_link_options(clp-plugin-velox-connector
         PRIVATE
         -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/plugin.map
 )
+
+if(CLP_PLUGIN_BUILD_TESTING)
+    add_subdirectory(tests/with-installed-deps)
+endif()
