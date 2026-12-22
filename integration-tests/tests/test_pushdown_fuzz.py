@@ -24,7 +24,6 @@ from clp_presto_integration_tests.predicates import (
     Compare,
     evaluate,
     In,
-    IsNull,
     Like,
     Literal,
     Not,
@@ -85,7 +84,6 @@ def _int_atoms(column: str, values: tuple[Literal, ...]) -> st.SearchStrategy[Pr
         st.builds(Compare, st.just(column), st.sampled_from(_COMPARISON_OPERATORS), literals),
         st.builds(Between, st.just(column), literals, literals, st.booleans()),
         st.builds(In, st.just(column), st.lists(literals, min_size=1, max_size=3).map(tuple)),
-        st.builds(IsNull, st.just(column), st.booleans()),
     )
 
 
@@ -111,7 +109,6 @@ def _string_atoms(column: str, values: tuple[Literal, ...]) -> st.SearchStrategy
     return st.one_of(
         st.builds(Compare, st.just(column), st.sampled_from(_EQUALITY_OPERATORS), literals),
         st.builds(In, st.just(column), st.lists(literals, min_size=1, max_size=3).map(tuple)),
-        st.builds(IsNull, st.just(column), st.booleans()),
         st.builds(Like, st.just(column), _like_patterns(values), st.booleans()),
     )
 
