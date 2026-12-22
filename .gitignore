@@ -1,5 +1,7 @@
 /.task/
 /.cache/
+/.clang-format
+/.clang-tidy
 /build/
 /packages/
 /presto-connector/target/

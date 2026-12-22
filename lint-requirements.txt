@@ -1,4 +1,9 @@
-# Pinned exactly. `ruff` and `mypy` are pinned by `integration-tests/uv.lock`, so this is the only
-# linter that could otherwise float, and a floating linter turns an upstream release into a failure
-# on whichever pull request happens to run next.
+# Pinned exactly: a floating linter turns an upstream release into a failure on whichever pull
+# request happens to run next. `ruff` and `mypy` aren't listed because `integration-tests/uv.lock`
+# pins them.
+
+# C++
+clang-format==21.1.8
+
+# YAML
 yamllint==1.38.0
