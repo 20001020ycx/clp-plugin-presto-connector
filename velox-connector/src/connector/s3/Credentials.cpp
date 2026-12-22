@@ -29,8 +29,6 @@
 
 #include "clp/CurlGlobalInstance.hpp"
 
-#include "connector/s3/SharedLookup.h"
-
 namespace facebook::velox::connector::clp::s3 {
 namespace {
 // The SDK serializes and reference-counts InitAPI/ShutdownAPI. Pair them per
@@ -77,7 +75,6 @@ struct ProviderState {
     // Destroy the chain before shutting down the SDK.
     AwsSdk sdk;
     Aws::Auth::DefaultAWSCredentialsProviderChain chain;
-    detail::SharedLookup sharedLookup;
 };
 
 Credentials lookup(ProviderState& state) {
@@ -109,6 +106,9 @@ Credentials lookup(ProviderState& state) {
         if (sessionToken.empty()) {
             throw std::runtime_error("Temporary AWS credentials lack a session token.");
         }
+        if (expiration <= std::chrono::system_clock::now()) {
+            throw std::runtime_error("AWS credentials for S3 have expired.");
+        }
         result.expiration = expiration;
     }
     return result;
@@ -117,13 +117,7 @@ Credentials lookup(ProviderState& state) {
 
 CredentialsProvider makeDefaultCredentialsProvider() {
     try {
-        return [state = std::make_shared<ProviderState>()] {
-            auto result = state->sharedLookup.resolve([&state] { return lookup(*state); }).get();
-            if (result.expiration && *result.expiration <= std::chrono::system_clock::now()) {
-                throw std::runtime_error("AWS credentials for S3 have expired.");
-            }
-            return result;
-        };
+        return [state = std::make_shared<ProviderState>()] { return lookup(*state); };
     } catch (...) {
         throw std::runtime_error("Failed to initialize the AWS credentials provider.");
     }

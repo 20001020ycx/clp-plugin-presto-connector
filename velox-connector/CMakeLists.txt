@@ -164,5 +164,5 @@ target_link_options(clp-plugin-velox-connector
 )
 
 if(CLP_PLUGIN_BUILD_TESTING)
-    add_subdirectory(tests/with-installed-deps)
+    add_subdirectory(tests/s3)
 endif()
