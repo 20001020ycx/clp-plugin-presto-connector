@@ -35,9 +35,8 @@ tasks:
 
   # The tests link CLP and the AWS SDK (but not Velox), so they need the same installed dependencies
   # as the plugin.
-  test-with-installed-deps:
-    desc: "Builds and runs the connector's unit tests using dependencies already installed in
-      G_DEPS_CPP_DIR."
+  test-s3-credentials:
+    desc: "Tests S3 credential lookup and refresh with the AWS SDK."
     preconditions:
       - sh: "test -f '{{.G_DEPS_CPP_CMAKE_SETTINGS_DIR}}/all-deps.cmake'"
         msg: "Installed dependency settings not found; run velox-connector:deps:install-all first."

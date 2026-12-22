@@ -95,7 +95,7 @@ jobs:
             --env CPU_TARGET --env ARM_BUILD_TARGET \
             "${image}" bash -ec '
               source tools/build-packages/internal/build-cache/container.sh
-              task velox-connector:test-with-installed-deps
+              task velox-connector:test-s3-credentials
             '
 
       # Separate steps rather than `integration-tests:run`, so the logs can be captured while the
