@@ -12,6 +12,8 @@
  * limitations under the License.
  */
 
+#include "connector/s3/Credentials.h"
+
 #include <barrier>
 #include <cstdlib>
 #include <future>
@@ -20,66 +22,60 @@
 
 #include <gtest/gtest.h>
 
-#include "connector/s3/Credentials.h"
-
-namespace facebook::velox::connector::clp::s3 {
-namespace {
-
+namespace facebook::velox::connector::clp::s3 { namespace {
 class CredentialsTest : public ::testing::Test {
- protected:
-  void SetUp() override {
-    ASSERT_NE(nullptr, std::getenv("CLP_TEST_ISOLATED_AWS"))
-        << "Use CTest to isolate the SDK from host profiles and metadata.";
-  }
+protected:
+    void SetUp() override {
+        ASSERT_NE(nullptr, std::getenv("CLP_TEST_ISOLATED_AWS"))
+                << "Use CTest to isolate the SDK from host profiles and metadata.";
+    }
 };
 
 TEST_F(CredentialsTest, missingCredentials) {
-  const auto provider = makeDefaultCredentialsProvider();
-  EXPECT_THROW(provider(), std::runtime_error);
+    auto const provider = makeDefaultCredentialsProvider();
+    EXPECT_THROW(provider(), std::runtime_error);
 }
 
 TEST_F(CredentialsTest, staticEnvironmentKeys) {
-  const auto provider = makeDefaultCredentialsProvider();
-  const auto credentials = provider();
-  EXPECT_EQ("example-id", credentials.accessKeyId);
-  EXPECT_EQ("example-secret", credentials.secretAccessKey);
-  EXPECT_TRUE(credentials.sessionToken.empty());
-  EXPECT_FALSE(credentials.expiration.has_value());
+    auto const provider = makeDefaultCredentialsProvider();
+    auto const credentials = provider();
+    EXPECT_EQ("example-id", credentials.accessKeyId);
+    EXPECT_EQ("example-secret", credentials.secretAccessKey);
+    EXPECT_TRUE(credentials.sessionToken.empty());
+    EXPECT_FALSE(credentials.expiration.has_value());
 }
 
 TEST_F(CredentialsTest, missingSessionToken) {
-  const auto provider = makeDefaultCredentialsProvider();
-  EXPECT_THROW(provider(), std::runtime_error);
+    auto const provider = makeDefaultCredentialsProvider();
+    EXPECT_THROW(provider(), std::runtime_error);
 }
 
 TEST_F(CredentialsTest, refresh) {
-  CredentialsProvider provider;
-  {
-    const auto first = makeDefaultCredentialsProvider();
-    provider = makeDefaultCredentialsProvider();
-    EXPECT_THROW(provider(), std::runtime_error);
-  }
+    CredentialsProvider provider;
+    {
+        auto const first = makeDefaultCredentialsProvider();
+        provider = makeDefaultCredentialsProvider();
+        EXPECT_THROW(provider(), std::runtime_error);
+    }
 
-  // The surviving catalog must still be able to refresh over HTTP.
-  constexpr int kCallers = 16;
-  std::barrier start{kCallers};
-  std::vector<std::future<Credentials>> lookups;
-  for (int i = 0; i < kCallers; ++i) {
-    lookups.emplace_back(std::async(std::launch::async, [provider, &start] {
-      start.arrive_and_wait();
-      return provider();
-    }));
-  }
-  for (auto& lookup : lookups) {
-    const auto credentials = lookup.get();
-    EXPECT_EQ("id-2", credentials.accessKeyId);
-    EXPECT_EQ("secret-2", credentials.secretAccessKey);
-    EXPECT_EQ("token-2", credentials.sessionToken);
-    EXPECT_TRUE(credentials.expiration.has_value());
-  }
-  // A later lookup must reuse the SDK cache, not fetch a third snapshot.
-  EXPECT_EQ("id-2", provider().accessKeyId);
+    // The surviving catalog must still be able to refresh over HTTP.
+    constexpr int kCallers = 16;
+    std::barrier start{kCallers};
+    std::vector<std::future<Credentials>> lookups;
+    for (int i = 0; i < kCallers; ++i) {
+        lookups.emplace_back(std::async(std::launch::async, [provider, &start] {
+            start.arrive_and_wait();
+            return provider();
+        }));
+    }
+    for (auto& lookup : lookups) {
+        auto const credentials = lookup.get();
+        EXPECT_EQ("id-2", credentials.accessKeyId);
+        EXPECT_EQ("secret-2", credentials.secretAccessKey);
+        EXPECT_EQ("token-2", credentials.sessionToken);
+        EXPECT_TRUE(credentials.expiration.has_value());
+    }
+    // A later lookup must reuse the SDK cache, not fetch a third snapshot.
+    EXPECT_EQ("id-2", provider().accessKeyId);
 }
-
-} // namespace
-} // namespace facebook::velox::connector::clp::s3
+}}  // namespace facebook::velox::connector::clp::s3

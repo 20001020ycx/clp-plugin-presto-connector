@@ -20,7 +20,6 @@
 #include <string_view>
 
 namespace facebook::velox::connector::clp::s3 {
-
 /// Joins an endpoint, a bucket, and a split path into an S3 URL.
 ///
 /// @param endPoint
@@ -28,21 +27,18 @@ namespace facebook::velox::connector::clp::s3 {
 /// style, e.g. https://bucket.s3.region.amazonaws.com) or in the split path.
 /// @param splitPath
 /// @return The constructed S3 URL.
-inline std::string constructS3Url(
-    std::string_view endPoint,
-    std::string_view bucket,
-    std::string_view splitPath) {
-  while (!endPoint.empty() && endPoint.back() == '/') {
-    endPoint.remove_suffix(1);
-  }
-  std::string url{endPoint};
-  if (false == bucket.empty()) {
+inline std::string
+constructS3Url(std::string_view endPoint, std::string_view bucket, std::string_view splitPath) {
+    while (!endPoint.empty() && endPoint.back() == '/') {
+        endPoint.remove_suffix(1);
+    }
+    std::string url{endPoint};
+    if (false == bucket.empty()) {
+        url += '/';
+        url += bucket;
+    }
     url += '/';
-    url += bucket;
-  }
-  url += '/';
-  url += splitPath;
-  return url;
+    url += splitPath;
+    return url;
 }
-
-} // namespace facebook::velox::connector::clp::s3
+}  // namespace facebook::velox::connector::clp::s3

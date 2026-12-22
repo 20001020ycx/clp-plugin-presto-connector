@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 
-#include <glog/logging.h>
+#include "connector/search_lib/BaseClpCursor.h"
+
 #include <sstream>
 
 #include "clp_s/search/ast/ConvertToExists.hpp"
@@ -22,57 +23,51 @@
 #include "clp_s/search/ast/NarrowTypes.hpp"
 #include "clp_s/search/ast/OrOfAndForm.hpp"
 #include "clp_s/search/kql/kql.hpp"
-#include "connector/search_lib/BaseClpCursor.h"
+#include <glog/logging.h>
 
 using namespace clp_s;
 using namespace clp_s::search;
 using namespace clp_s::search::ast;
 
 namespace facebook::velox::connector::clp::search_lib {
-
-void BaseClpCursor::executeQuery(
-    const std::string& query,
-    const std::vector<Field>& outputColumns) {
-  query_ = query;
-  outputColumns_ = outputColumns;
-  errorCode_ = preprocessQuery();
+void
+BaseClpCursor::executeQuery(std::string const& query, std::vector<Field> const& outputColumns) {
+    query_ = query;
+    outputColumns_ = outputColumns;
+    errorCode_ = preprocessQuery();
 }
 
 ErrorCode BaseClpCursor::preprocessQuery() {
-  auto queryStream = std::istringstream(query_);
-  expr_ = kql::parse_kql_expression(queryStream);
-  if (nullptr == expr_) {
-    VLOG(2) << "Failed to parse query '" << query_ << "'";
-    return ErrorCode::InvalidQuerySyntax;
-  }
+    auto queryStream = std::istringstream(query_);
+    expr_ = kql::parse_kql_expression(queryStream);
+    if (nullptr == expr_) {
+        VLOG(2) << "Failed to parse query '" << query_ << "'";
+        return ErrorCode::InvalidQuerySyntax;
+    }
 
-  if (std::dynamic_pointer_cast<EmptyExpr>(expr_)) {
-    VLOG(2) << "Query '" << query_ << "' is logically false";
-    return ErrorCode::LogicalError;
-  }
+    if (std::dynamic_pointer_cast<EmptyExpr>(expr_)) {
+        VLOG(2) << "Query '" << query_ << "' is logically false";
+        return ErrorCode::LogicalError;
+    }
 
-  OrOfAndForm standardizePass;
-  if (expr_ = standardizePass.run(expr_);
-      std::dynamic_pointer_cast<EmptyExpr>(expr_)) {
-    VLOG(2) << "Query '" << query_ << "' is logically false";
-    return ErrorCode::LogicalError;
-  }
+    OrOfAndForm standardizePass;
+    if (expr_ = standardizePass.run(expr_); std::dynamic_pointer_cast<EmptyExpr>(expr_)) {
+        VLOG(2) << "Query '" << query_ << "' is logically false";
+        return ErrorCode::LogicalError;
+    }
 
-  NarrowTypes narrowPass;
-  if (expr_ = narrowPass.run(expr_);
-      std::dynamic_pointer_cast<EmptyExpr>(expr_)) {
-    VLOG(2) << "Query '" << query_ << "' is logically false";
-    return ErrorCode::LogicalError;
-  }
+    NarrowTypes narrowPass;
+    if (expr_ = narrowPass.run(expr_); std::dynamic_pointer_cast<EmptyExpr>(expr_)) {
+        VLOG(2) << "Query '" << query_ << "' is logically false";
+        return ErrorCode::LogicalError;
+    }
 
-  ConvertToExists convertPass;
-  if (expr_ = convertPass.run(expr_);
-      std::dynamic_pointer_cast<EmptyExpr>(expr_)) {
-    VLOG(2) << "Query '" << query_ << "' is logically false";
-    return ErrorCode::LogicalError;
-  }
+    ConvertToExists convertPass;
+    if (expr_ = convertPass.run(expr_); std::dynamic_pointer_cast<EmptyExpr>(expr_)) {
+        VLOG(2) << "Query '" << query_ << "' is logically false";
+        return ErrorCode::LogicalError;
+    }
 
-  return ErrorCode::Success;
+    return ErrorCode::Success;
 }
-
-} // namespace facebook::velox::connector::clp::search_lib
+}  // namespace facebook::velox::connector::clp::search_lib

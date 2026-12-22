@@ -20,12 +20,11 @@
 #include <string>
 
 namespace facebook::velox::connector::clp::s3 {
-
 struct Credentials {
-  std::string accessKeyId;
-  std::string secretAccessKey;
-  std::string sessionToken;
-  std::optional<std::chrono::system_clock::time_point> expiration;
+    std::string accessKeyId;
+    std::string secretAccessKey;
+    std::string sessionToken;
+    std::optional<std::chrono::system_clock::time_point> expiration;
 };
 
 /// Returns one consistent snapshot per call. Throws if credentials are unavailable.
@@ -34,5 +33,4 @@ using CredentialsProvider = std::function<Credentials()>;
 /// Creates a thread-safe provider. Copies share the same SDK chain and refresh state.
 /// @throws std::runtime_error if the AWS SDK cannot be initialized.
 CredentialsProvider makeDefaultCredentialsProvider();
-
-} // namespace facebook::velox::connector::clp::s3
+}  // namespace facebook::velox::connector::clp::s3

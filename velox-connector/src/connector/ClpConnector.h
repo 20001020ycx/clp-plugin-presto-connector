@@ -17,59 +17,54 @@
 #pragma once
 
 #include "velox/connectors/Connector.h"
+
 #include "connector/ClpConfig.h"
 
 namespace facebook::velox::connector::clp {
-
 class ClpConnector : public Connector {
- public:
-  ClpConnector(
-      const std::string& id,
-      std::shared_ptr<const config::ConfigBase> config);
+public:
+    ClpConnector(std::string const& id, std::shared_ptr<config::ConfigBase const> config);
 
-  [[nodiscard]] const std::shared_ptr<const config::ConfigBase>&
-  connectorConfig() const {
-    return config_->config();
-  }
+    [[nodiscard]] std::shared_ptr<config::ConfigBase const> const& connectorConfig() const {
+        return config_->config();
+    }
 
-  [[nodiscard]] bool canAddDynamicFilter() const override {
-    return false;
-  }
+    [[nodiscard]] bool canAddDynamicFilter() const override { return false; }
 
-  std::unique_ptr<DataSource> createDataSource(
-      const RowTypePtr& outputType,
-      const ConnectorTableHandlePtr& tableHandle,
-      const connector::ColumnHandleMap& columnHandles,
-      ConnectorQueryCtx* connectorQueryCtx) override;
+    std::unique_ptr<DataSource> createDataSource(
+            RowTypePtr const& outputType,
+            ConnectorTableHandlePtr const& tableHandle,
+            connector::ColumnHandleMap const& columnHandles,
+            ConnectorQueryCtx* connectorQueryCtx
+    ) override;
 
-  bool supportsSplitPreload() const override {
-    return false;
-  }
+    bool supportsSplitPreload() const override { return false; }
 
-  std::unique_ptr<DataSink> createDataSink(
-      RowTypePtr inputType,
-      ConnectorInsertTableHandlePtr connectorInsertTableHandle,
-      ConnectorQueryCtx* connectorQueryCtx,
-      CommitStrategy commitStrategy) override;
+    std::unique_ptr<DataSink> createDataSink(
+            RowTypePtr inputType,
+            ConnectorInsertTableHandlePtr connectorInsertTableHandle,
+            ConnectorQueryCtx* connectorQueryCtx,
+            CommitStrategy commitStrategy
+    ) override;
 
- private:
-  std::shared_ptr<const ClpConfig> config_;
+private:
+    std::shared_ptr<ClpConfig const> config_;
 };
 
 class ClpConnectorFactory : public ConnectorFactory {
- public:
-  static constexpr const char* kClpConnectorName = "clp";
+public:
+    static constexpr char const* kClpConnectorName = "clp";
 
-  ClpConnectorFactory();
-  explicit ClpConnectorFactory(const char* connectorName);
+    ClpConnectorFactory();
+    explicit ClpConnectorFactory(char const* connectorName);
 
-  std::shared_ptr<Connector> newConnector(
-      const std::string& id,
-      std::shared_ptr<const config::ConfigBase> config,
-      folly::Executor* /*ioExecutor*/,
-      folly::Executor* /*cpuExecutor*/) override {
-    return std::make_shared<ClpConnector>(id, config);
-  }
+    std::shared_ptr<Connector> newConnector(
+            std::string const& id,
+            std::shared_ptr<config::ConfigBase const> config,
+            folly::Executor* /*ioExecutor*/,
+            folly::Executor* /*cpuExecutor*/
+    ) override {
+        return std::make_shared<ClpConnector>(id, config);
+    }
 };
-
-} // namespace facebook::velox::connector::clp
+}  // namespace facebook::velox::connector::clp

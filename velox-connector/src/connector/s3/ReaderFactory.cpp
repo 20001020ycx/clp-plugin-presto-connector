@@ -18,37 +18,35 @@
 #include <stdexcept>
 #include <utility>
 
-#include "clp/NetworkReader.hpp"
 #include "clp/aws/AwsAuthenticationSigner.hpp"
+#include "clp/NetworkReader.hpp"
+
 #include "connector/s3/ClpS3Url.h"
 
 namespace facebook::velox::connector::clp::s3 {
-
-std::shared_ptr<::clp::ReaderInterface> ReaderFactory::open(
-    std::string_view splitPath) const {
-  if (splitPath.empty()) {
-    throw std::invalid_argument("The S3 split path cannot be empty.");
-  }
-  auto credentials = credentialsProvider();
-  std::optional<std::string> token;
-  if (!credentials.sessionToken.empty()) {
-    token = std::move(credentials.sessionToken);
-  }
-  std::string signedUrl;
-  try {
-    ::clp::aws::AwsAuthenticationSigner signer{
-        std::move(credentials.accessKeyId),
-        std::move(credentials.secretAccessKey),
-        std::move(token)};
-    ::clp::aws::S3Url object{constructS3Url(endPoint, bucket, splitPath)};
-    if (::clp::ErrorCode_Success ==
-        signer.generate_presigned_url(object, signedUrl)) {
-      return std::make_shared<::clp::NetworkReader>(signedUrl);
+std::shared_ptr<::clp::ReaderInterface> ReaderFactory::open(std::string_view splitPath) const {
+    if (splitPath.empty()) {
+        throw std::invalid_argument("The S3 split path cannot be empty.");
     }
-  } catch (const std::exception&) {
-    // URL parsing and transport diagnostics can include request parameters.
-  }
-  throw std::runtime_error("Failed to sign or open the S3 request.");
+    auto credentials = credentialsProvider();
+    std::optional<std::string> token;
+    if (!credentials.sessionToken.empty()) {
+        token = std::move(credentials.sessionToken);
+    }
+    std::string signedUrl;
+    try {
+        ::clp::aws::AwsAuthenticationSigner signer{
+                std::move(credentials.accessKeyId),
+                std::move(credentials.secretAccessKey),
+                std::move(token)
+        };
+        ::clp::aws::S3Url object{constructS3Url(endPoint, bucket, splitPath)};
+        if (::clp::ErrorCode_Success == signer.generate_presigned_url(object, signedUrl)) {
+            return std::make_shared<::clp::NetworkReader>(signedUrl);
+        }
+    } catch (std::exception const&) {
+        // URL parsing and transport diagnostics can include request parameters.
+    }
+    throw std::runtime_error("Failed to sign or open the S3 request.");
 }
-
-} // namespace facebook::velox::connector::clp::s3
+}  // namespace facebook::velox::connector::clp::s3

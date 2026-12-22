@@ -25,6 +25,7 @@ import com.facebook.presto.spi.connector.ConnectorContext;
 import com.facebook.presto.spi.connector.ConnectorFactory;
 import com.facebook.presto.spi.function.FunctionMetadataManager;
 import com.facebook.presto.spi.function.StandardFunctionResolution;
+import com.facebook.presto.spi.relation.DomainTranslator;
 import com.google.inject.Injector;
 
 public class ClpConnectorFactory implements ConnectorFactory {
@@ -52,6 +53,9 @@ public class ClpConnectorFactory implements ConnectorFactory {
                 binder.bind(NodeManager.class).toInstance(context.getNodeManager());
                 binder.bind(StandardFunctionResolution.class).toInstance(
                         context.getStandardFunctionResolution()
+                );
+                binder.bind(DomainTranslator.class).toInstance(
+                        context.getRowExpressionService().getDomainTranslator()
                 );
                 binder.bind(TypeManager.class).toInstance(context.getTypeManager());
             });

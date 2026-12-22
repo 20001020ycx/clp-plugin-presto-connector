@@ -6,6 +6,7 @@ vars:
 tasks:
   check:
     cmds:
+      - task: "check-cpp-format"
       - task: "check-py"
       - task: "check-yaml"
       - task: "check-java"
@@ -15,6 +16,7 @@ tasks:
 
   fix:
     cmds:
+      - task: "fix-cpp-format"
       - task: "fix-py"
       - task: "fix-yaml"
       - task: "fix-java"
@@ -26,6 +28,38 @@ tasks:
   fix-java:
     cmds:
       - task: ":presto-connector:lint:fix-java"
+
+  check-cpp-format:
+    sources: &cpp_source_files
+      - "{{.ROOT_DIR}}/.clang-format"
+      - "{{.ROOT_DIR}}/lint-requirements.txt"
+      - "{{.ROOT_DIR}}/velox-connector/.clang-format"
+      - "{{.ROOT_DIR}}/velox-connector/src/**/*"
+      - "{{.ROOT_DIR}}/velox-connector/tests/**/*"
+      - "{{.TASKFILE}}"
+    deps: ["cpp-lint-configs", "venv"]
+    cmds:
+      - task: ":utils:cpp-lint:clang-format"
+        vars:
+          FLAGS: ["--dry-run"]
+          ROOT_PATHS: &cpp_root_paths
+            - "{{.ROOT_DIR}}/velox-connector/src"
+            - "{{.ROOT_DIR}}/velox-connector/tests"
+          VENV_DIR: "{{.G_LINT_VENV_DIR}}"
+
+  fix-cpp-format:
+    sources: *cpp_source_files
+    deps: ["cpp-lint-configs", "venv"]
+    cmds:
+      - task: ":utils:cpp-lint:clang-format"
+        vars:
+          FLAGS: ["-i"]
+          ROOT_PATHS: *cpp_root_paths
+          VENV_DIR: "{{.G_LINT_VENV_DIR}}"
+
+  cpp-lint-configs:
+    internal: true
+    cmd: "{{.ROOT_DIR}}/tools/yscope-dev-utils/exports/lint-configs/symlink-cpp-lint-configs.sh"
 
   check-py:
     cmds:
@@ -72,7 +106,8 @@ tasks:
           --strict \
           .github/ \
           taskfile.yaml \
-          taskfiles/
+          taskfiles/ \
+          velox-connector/.clang-format
 
   venv:
     internal: true

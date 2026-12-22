@@ -20,34 +20,29 @@
 
 namespace facebook::velox::config {
 class ConfigBase;
-} // namespace facebook::velox::config
+}  // namespace facebook::velox::config
 
 namespace facebook::velox::connector::clp {
-
 namespace s3 {
 struct ReaderFactory;
-} // namespace s3
+}  // namespace s3
 
 class ClpConfig {
- public:
-  static constexpr const char* kAuthProvider = "clp.s3-auth-provider";
-  static constexpr const char* kStorageType = "clp.storage-type";
+public:
+    static constexpr char const* kAuthProvider = "clp.s3-auth-provider";
+    static constexpr char const* kStorageType = "clp.storage-type";
 
-  explicit ClpConfig(std::shared_ptr<const config::ConfigBase> config);
+    explicit ClpConfig(std::shared_ptr<config::ConfigBase const> config);
 
-  [[nodiscard]] const std::shared_ptr<const config::ConfigBase>& config()
-      const {
-    return config_;
-  }
+    [[nodiscard]] std::shared_ptr<config::ConfigBase const> const& config() const {
+        return config_;
+    }
 
-  /// Null for filesystem catalogs.
-  std::shared_ptr<const s3::ReaderFactory> s3ReaderFactory() const {
-    return s3ReaderFactory_;
-  }
+    /// Null for filesystem catalogs.
+    std::shared_ptr<s3::ReaderFactory const> s3ReaderFactory() const { return s3ReaderFactory_; }
 
- private:
-  std::shared_ptr<const config::ConfigBase> config_;
-  std::shared_ptr<const s3::ReaderFactory> s3ReaderFactory_;
+private:
+    std::shared_ptr<config::ConfigBase const> config_;
+    std::shared_ptr<s3::ReaderFactory const> s3ReaderFactory_;
 };
-
-} // namespace facebook::velox::connector::clp
+}  // namespace facebook::velox::connector::clp

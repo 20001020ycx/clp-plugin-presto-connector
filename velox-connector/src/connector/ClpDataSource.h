@@ -19,67 +19,59 @@
 #include <set>
 
 #include "velox/connectors/Connector.h"
+
 #include "connector/ClpConfig.h"
 #include "connector/search_lib/BaseClpCursor.h"
 
 namespace clp_s {
 class BaseColumnReader;
-} // namespace clp_s
+}  // namespace clp_s
 
 namespace facebook::velox::connector::clp {
-
 class ClpDataSource : public DataSource {
- public:
-  ClpDataSource(
-      const RowTypePtr& outputType,
-      const ConnectorTableHandlePtr& tableHandle,
-      const connector::ColumnHandleMap& columnHandles,
-      velox::memory::MemoryPool* pool,
-      std::shared_ptr<const ClpConfig>& clpConfig);
+public:
+    ClpDataSource(
+            RowTypePtr const& outputType,
+            ConnectorTableHandlePtr const& tableHandle,
+            connector::ColumnHandleMap const& columnHandles,
+            velox::memory::MemoryPool* pool,
+            std::shared_ptr<ClpConfig const>& clpConfig
+    );
 
-  void addSplit(std::shared_ptr<ConnectorSplit> split) override;
+    void addSplit(std::shared_ptr<ConnectorSplit> split) override;
 
-  std::optional<RowVectorPtr> next(uint64_t size, velox::ContinueFuture& future)
-      override;
+    std::optional<RowVectorPtr> next(uint64_t size, velox::ContinueFuture& future) override;
 
-  void addDynamicFilter(
-      column_index_t outputChannel,
-      const std::shared_ptr<common::Filter>& filter) override {
-    VELOX_NYI("Dynamic filters not supported by ClpConnector.");
-  }
+    void addDynamicFilter(
+            column_index_t outputChannel,
+            std::shared_ptr<common::Filter> const& filter
+    ) override {
+        VELOX_NYI("Dynamic filters not supported by ClpConnector.");
+    }
 
-  uint64_t getCompletedBytes() override {
-    return completedBytes_;
-  }
+    uint64_t getCompletedBytes() override { return completedBytes_; }
 
-  uint64_t getCompletedRows() override {
-    return completedRows_;
-  }
+    uint64_t getCompletedRows() override { return completedRows_; }
 
-  std::unordered_map<std::string, RuntimeMetric> getRuntimeStats() override {
-    return {};
-  }
+    std::unordered_map<std::string, RuntimeMetric> getRuntimeStats() override { return {}; }
 
- private:
-  /// Recursively adds fields from the column type to the list of fields to be
-  /// retrieved from the data source.
-  ///
-  /// @param columnType
-  /// @param parentName The name of the parent field (used for nested fields).
-  void addFieldsRecursively(
-      const TypePtr& columnType,
-      const std::string& parentName);
+private:
+    /// Recursively adds fields from the column type to the list of fields to be
+    /// retrieved from the data source.
+    ///
+    /// @param columnType
+    /// @param parentName The name of the parent field (used for nested fields).
+    void addFieldsRecursively(TypePtr const& columnType, std::string const& parentName);
 
-  velox::memory::MemoryPool* pool_;
-  RowTypePtr outputType_;
-  std::set<std::string> columnUntypedNames_;
-  uint64_t completedRows_{0};
-  uint64_t completedBytes_{0};
+    velox::memory::MemoryPool* pool_;
+    RowTypePtr outputType_;
+    std::set<std::string> columnUntypedNames_;
+    uint64_t completedRows_{0};
+    uint64_t completedBytes_{0};
 
-  std::vector<search_lib::Field> fields_;
+    std::vector<search_lib::Field> fields_;
 
-  std::unique_ptr<search_lib::BaseClpCursor> cursor_;
-  std::shared_ptr<const s3::ReaderFactory> s3ReaderFactory_;
+    std::unique_ptr<search_lib::BaseClpCursor> cursor_;
+    std::shared_ptr<s3::ReaderFactory const> s3ReaderFactory_;
 };
-
-} // namespace facebook::velox::connector::clp
+}  // namespace facebook::velox::connector::clp

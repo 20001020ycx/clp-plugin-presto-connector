@@ -16,46 +16,45 @@
 
 #pragma once
 
-#include <simdjson.h>
-
 #include "ffi/ir_stream/Deserializer.hpp"
-#include "connector/search_lib/BaseClpCursor.h"
 #include "velox/vector/FlatVector.h"
 #include "velox/vector/LazyVector.h"
+#include <simdjson.h>
+
+#include "connector/search_lib/BaseClpCursor.h"
 
 namespace facebook::velox::connector::clp::search_lib {
-
 class ClpIrVectorLoader : public VectorLoader {
- public:
-  ClpIrVectorLoader(
-      const std::shared_ptr<
-          const std::vector<std::unique_ptr<::clp::ffi::KeyValuePairLogEvent>>>&
-          filteredLogEvents,
-      bool isResolved,
-      std::vector<::clp::ffi::SchemaTree::Node::id_t> nodeIds,
-      std::string_view nodeName,
-      ColumnType nodeType)
-      : filteredLogEvents_(filteredLogEvents),
-        isResolved_(isResolved),
-        nodeIds_(std::move(nodeIds)),
-        nodeName_(nodeName),
-        nodeType_(nodeType) {}
+public:
+    ClpIrVectorLoader(
+            std::shared_ptr<
+                    std::vector<std::unique_ptr<::clp::ffi::KeyValuePairLogEvent>> const
+            > const& filteredLogEvents,
+            bool isResolved,
+            std::vector<::clp::ffi::SchemaTree::Node::id_t> nodeIds,
+            std::string_view nodeName,
+            ColumnType nodeType
+    )
+            : filteredLogEvents_(filteredLogEvents),
+              isResolved_(isResolved),
+              nodeIds_(std::move(nodeIds)),
+              nodeName_(nodeName),
+              nodeType_(nodeType) {}
 
- private:
-  simdjson::ondemand::parser arrayParser_;
-  std::shared_ptr<
-      const std::vector<std::unique_ptr<::clp::ffi::KeyValuePairLogEvent>>>
-      filteredLogEvents_;
-  bool isResolved_{};
-  std::vector<::clp::ffi::SchemaTree::Node::id_t> nodeIds_;
-  std::string nodeName_;
-  ColumnType nodeType_;
+private:
+    simdjson::ondemand::parser arrayParser_;
+    std::shared_ptr<std::vector<std::unique_ptr<::clp::ffi::KeyValuePairLogEvent>> const>
+            filteredLogEvents_;
+    bool isResolved_{};
+    std::vector<::clp::ffi::SchemaTree::Node::id_t> nodeIds_;
+    std::string nodeName_;
+    ColumnType nodeType_;
 
-  void loadInternal(
-      RowSet rows,
-      ValueHook* hook,
-      vector_size_t resultSize,
-      VectorPtr* result) override;
+    void loadInternal(
+            RowSet rows,
+            ValueHook* hook,
+            vector_size_t resultSize,
+            VectorPtr* result
+    ) override;
 };
-
-} // namespace facebook::velox::connector::clp::search_lib
+}  // namespace facebook::velox::connector::clp::search_lib
