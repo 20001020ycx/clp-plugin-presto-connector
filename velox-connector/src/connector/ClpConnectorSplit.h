@@ -19,31 +19,34 @@
 #include "velox/connectors/Connector.h"
 
 namespace facebook::velox::connector::clp {
-
 struct ClpConnectorSplit : public connector::ConnectorSplit {
-  ClpConnectorSplit(
-      const std::string& connectorId,
-      const std::string& path,
-      const int type,
-      std::shared_ptr<std::string> kqlQuery)
-      : connector::ConnectorSplit(connectorId),
-        path_(path),
-        type_(static_cast<SplitType>(type)),
-        kqlQuery_(std::move(kqlQuery)) {}
+    ClpConnectorSplit(
+            std::string const& connectorId,
+            std::string const& path,
+            int const type,
+            std::shared_ptr<std::string> kqlQuery
+    )
+            : connector::ConnectorSplit(connectorId),
+              path_(path),
+              type_(static_cast<SplitType>(type)),
+              kqlQuery_(std::move(kqlQuery)) {}
 
-  [[nodiscard]] std::string toString() const override {
-    return fmt::format(
-        "CLP Split: path: {}, type: {}, kqlQuery: {}",
-        path_,
-        type_ == SplitType::kArchive ? "Archive" : "Ir",
-        kqlQuery_ ? *kqlQuery_ : "<null>");
-  }
+    [[nodiscard]] std::string toString() const override {
+        return fmt::format(
+                "CLP Split: path: {}, type: {}, kqlQuery: {}",
+                path_,
+                type_ == SplitType::kArchive ? "Archive" : "Ir",
+                kqlQuery_ ? *kqlQuery_ : "<null>"
+        );
+    }
 
-  enum class SplitType : int { kArchive, kIr };
+    enum class SplitType : int {
+        kArchive,
+        kIr
+    };
 
-  const std::string path_;
-  const SplitType type_;
-  std::shared_ptr<std::string> kqlQuery_;
+    std::string const path_;
+    SplitType const type_;
+    std::shared_ptr<std::string> kqlQuery_;
 };
-
-} // namespace facebook::velox::connector::clp
+}  // namespace facebook::velox::connector::clp

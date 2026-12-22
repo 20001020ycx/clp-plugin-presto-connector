@@ -20,47 +20,47 @@ using namespace clp_s;
 using namespace clp_s::search;
 
 namespace facebook::velox::connector::clp::search_lib {
-
 void ClpQueryRunner::init(
-    clp_s::SchemaReader* schemaReader,
-    std::unordered_map<int32_t, clp_s::BaseColumnReader*> const& columnMap) {
-  numMessages_ = schemaReader->get_num_messages();
-  curMessage_ = 0;
-  clear_readers();
+        clp_s::SchemaReader* schemaReader,
+        std::unordered_map<int32_t, clp_s::BaseColumnReader*> const& columnMap
+) {
+    numMessages_ = schemaReader->get_num_messages();
+    curMessage_ = 0;
+    clear_readers();
 
-  for (size_t columnIdx{0}; columnIdx < projectedColumns_.size(); ++columnIdx) {
-    projectedColumns_.at(columnIdx) = nullptr;
-    for (auto const nodeId : projection_.get_matched_nodes(columnIdx)) {
-      if (auto const it{columnMap.find(nodeId)}; columnMap.end() != it) {
-        projectedColumns_.at(columnIdx) = it->second;
-        break;
-      }
+    for (size_t columnIdx{0}; columnIdx < projectedColumns_.size(); ++columnIdx) {
+        projectedColumns_.at(columnIdx) = nullptr;
+        for (auto const nodeId : projection_.get_matched_nodes(columnIdx)) {
+            if (auto const it{columnMap.find(nodeId)}; columnMap.end() != it) {
+                projectedColumns_.at(columnIdx) = it->second;
+                break;
+            }
+        }
     }
-  }
 
-  for (const auto& [columnId, columnReader] : columnMap) {
-    initialize_reader(columnId, columnReader);
-  }
+    for (auto const& [columnId, columnReader] : columnMap) {
+        initialize_reader(columnId, columnReader);
+    }
 }
 
 uint64_t ClpQueryRunner::fetchNext(
-    uint64_t numRows,
-    const std::shared_ptr<std::vector<uint64_t>>& filteredRowIndices) {
-  size_t rowsfiltered{0};
-  size_t rowsScanned{0};
-  while (curMessage_ < numMessages_) {
-    if (filter(curMessage_)) {
-      filteredRowIndices->emplace_back(curMessage_);
-      rowsfiltered += 1;
-    }
+        uint64_t numRows,
+        std::shared_ptr<std::vector<uint64_t>> const& filteredRowIndices
+) {
+    size_t rowsfiltered{0};
+    size_t rowsScanned{0};
+    while (curMessage_ < numMessages_) {
+        if (filter(curMessage_)) {
+            filteredRowIndices->emplace_back(curMessage_);
+            rowsfiltered += 1;
+        }
 
-    curMessage_ += 1;
-    rowsScanned += 1;
-    if (rowsfiltered >= numRows) {
-      break;
+        curMessage_ += 1;
+        rowsScanned += 1;
+        if (rowsfiltered >= numRows) {
+            break;
+        }
     }
-  }
-  return rowsScanned;
+    return rowsScanned;
 }
-
-} // namespace facebook::velox::connector::clp::search_lib
+}  // namespace facebook::velox::connector::clp::search_lib

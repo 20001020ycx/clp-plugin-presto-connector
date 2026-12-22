@@ -20,33 +20,32 @@
 #include "connector/search_lib/ClpTimestampsUtils.h"
 
 namespace facebook::velox::connector::clp::search_lib {
-
 void ClpIrJsonStringVectorLoader::loadInternal(
-    RowSet rows,
-    ValueHook* hook,
-    vector_size_t resultSize,
-    VectorPtr* result) {
-  VELOX_CHECK_NOT_NULL(result, "result vector must not be null");
-  VELOX_CHECK_NULL(
-      hook, "ClpIrJsonStringVectorLoader doesn't support ValueHook");
+        RowSet rows,
+        ValueHook* hook,
+        vector_size_t resultSize,
+        VectorPtr* result
+) {
+    VELOX_CHECK_NOT_NULL(result, "result vector must not be null");
+    VELOX_CHECK_NULL(hook, "ClpIrJsonStringVectorLoader doesn't support ValueHook");
 
-  auto vector = *result;
-  auto* stringVector = vector->asFlatVector<StringView>();
-  for (vector_size_t const vectorIndex : rows) {
-    const auto& logEvent = filteredLogEvents_->at(vectorIndex);
-    auto serializedResult = logEvent->serialize_to_json();
-    if (serializedResult.has_error()) {
-      auto error = serializedResult.error();
-      VELOX_FAIL(
-          "Cannot serialize IR to JSON. {}: {}",
-          error.category().name(),
-          error.message());
+    auto vector = *result;
+    auto* stringVector = vector->asFlatVector<StringView>();
+    for (vector_size_t const vectorIndex : rows) {
+        auto const& logEvent = filteredLogEvents_->at(vectorIndex);
+        auto serializedResult = logEvent->serialize_to_json();
+        if (serializedResult.has_error()) {
+            auto error = serializedResult.error();
+            VELOX_FAIL(
+                    "Cannot serialize IR to JSON. {}: {}",
+                    error.category().name(),
+                    error.message()
+            );
+        }
+
+        std::string const jsonString = serializedResult.value().second.dump();
+        stringVector->set(vectorIndex, StringView(jsonString));
+        stringVector->setNull(vectorIndex, false);
     }
-
-    std::string const jsonString = serializedResult.value().second.dump();
-    stringVector->set(vectorIndex, StringView(jsonString));
-    stringVector->setNull(vectorIndex, false);
-  }
 }
-
-} // namespace facebook::velox::connector::clp::search_lib
+}  // namespace facebook::velox::connector::clp::search_lib

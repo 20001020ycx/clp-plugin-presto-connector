@@ -17,33 +17,33 @@
 #pragma once
 
 #include "ffi/ir_stream/Deserializer.hpp"
-#include "connector/search_lib/BaseClpCursor.h"
 #include "velox/vector/FlatVector.h"
 #include "velox/vector/LazyVector.h"
 
-namespace facebook::velox::connector::clp::search_lib {
+#include "connector/search_lib/BaseClpCursor.h"
 
+namespace facebook::velox::connector::clp::search_lib {
 /// VectorLoader that performs on-demand JSON serialization of IR log events.
 /// Converts KeyValuePairLogEvent instances into JSON string representations
 /// when loading lazy vectors for __json_string columns.
 class ClpIrJsonStringVectorLoader : public VectorLoader {
- public:
-  ClpIrJsonStringVectorLoader(
-      const std::shared_ptr<
-          const std::vector<std::unique_ptr<::clp::ffi::KeyValuePairLogEvent>>>&
-          filteredLogEvents)
-      : filteredLogEvents_(filteredLogEvents) {}
+public:
+    ClpIrJsonStringVectorLoader(
+            std::shared_ptr<
+                    std::vector<std::unique_ptr<::clp::ffi::KeyValuePairLogEvent>> const
+            > const& filteredLogEvents
+    )
+            : filteredLogEvents_(filteredLogEvents) {}
 
- private:
-  void loadInternal(
-      RowSet rows,
-      ValueHook* hook,
-      vector_size_t resultSize,
-      VectorPtr* result) override;
+private:
+    void loadInternal(
+            RowSet rows,
+            ValueHook* hook,
+            vector_size_t resultSize,
+            VectorPtr* result
+    ) override;
 
-  std::shared_ptr<
-      const std::vector<std::unique_ptr<::clp::ffi::KeyValuePairLogEvent>>>
-      filteredLogEvents_;
+    std::shared_ptr<std::vector<std::unique_ptr<::clp::ffi::KeyValuePairLogEvent>> const>
+            filteredLogEvents_;
 };
-
-} // namespace facebook::velox::connector::clp::search_lib
+}  // namespace facebook::velox::connector::clp::search_lib
