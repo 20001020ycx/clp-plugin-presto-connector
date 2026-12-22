@@ -71,6 +71,55 @@ def test_negated_like_over_mixed_string_types(client: PrestoClient) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "table",
+    [
+        pytest.param("http_logs", marks=pytest.mark.archive, id="archive"),
+        pytest.param("http_logs_ir", marks=pytest.mark.ir, id="ir"),
+    ],
+)
+def test_between_inside_or(client: PrestoClient, table: str) -> None:
+    """
+    A BETWEEN that is one branch of an OR keeps both of its bounds within that branch.
+
+    req-105 is a GET that took 155 ms, so it satisfies the first branch while exceeding the range's
+    upper bound.
+    """
+    rows = client.run(
+        f"SELECT requestId FROM clp.default.{table}"
+        " WHERE method = 'GET' OR responseTimeMs BETWEEN 100 AND 130"
+        " ORDER BY requestId"
+    )
+    assert rows == [
+        ["req-100"],
+        ["req-101"],
+        ["req-102"],
+        ["req-105"],
+        ["req-107"],
+        ["req-108"],
+        ["req-109"],
+    ]
+
+
+@pytest.mark.udf
+@pytest.mark.archive
+def test_not_between_through_udf(client: PrestoClient) -> None:
+    """A NOT BETWEEN on a CLP_GET_* value keeps the records on both sides of the range."""
+    rows = client.run(
+        "SELECT CLP_GET_STRING('requestId'), CLP_GET_BIGINT('responseTimeMs')"
+        " FROM clp.default.http_logs"
+        " WHERE CLP_GET_BIGINT('responseTimeMs') NOT BETWEEN 30 AND 100"
+        " ORDER BY 1"
+    )
+    assert rows == [
+        ["req-100", 25],
+        ["req-101", 110],
+        ["req-102", 18],
+        ["req-105", 155],
+        ["req-108", 128],
+    ]
+
+
 @pytest.mark.udf
 def test_predicates_through_udfs(client: PrestoClient) -> None:
     """Runs the same predicate through the CLP_GET_* UDFs, so that both access paths are covered."""
