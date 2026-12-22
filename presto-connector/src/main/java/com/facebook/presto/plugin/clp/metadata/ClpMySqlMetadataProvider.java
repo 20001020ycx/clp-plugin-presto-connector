@@ -11,7 +11,9 @@
  */
 package com.facebook.presto.plugin.clp.metadata;
 
+import static com.facebook.presto.plugin.clp.ClpErrorCode.CLP_UNSUPPORTED_METADATA_SOURCE;
 import static java.lang.String.format;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -23,6 +25,7 @@ import java.util.List;
 import javax.inject.Inject;
 
 import com.facebook.airlift.log.Logger;
+import com.facebook.presto.spi.PrestoException;
 import com.facebook.presto.spi.SchemaTableName;
 import com.google.common.collect.ImmutableList;
 
@@ -31,26 +34,11 @@ import com.facebook.presto.plugin.clp.ClpConfig;
 import com.facebook.presto.plugin.clp.ClpTableHandle;
 
 public class ClpMySqlMetadataProvider implements ClpMetadataProvider {
-    // Column names
-    public static final String COLUMN_METADATA_TABLE_COLUMN_NAME = "name";
-    public static final String COLUMN_METADATA_TABLE_COLUMN_TYPE = "type";
-    public static final String DATASETS_TABLE_COLUMN_NAME = "name";
-    public static final String DATASETS_TABLE_COLUMN_ARCHIVE_STORAGE_DIRECTORY
-            = "archive_storage_directory";
-
-    // Table suffixes
-    public static final String COLUMN_METADATA_TABLE_SUFFIX = "_column_metadata";
-    public static final String DATASETS_TABLE_SUFFIX = "datasets";
-
-    // SQL templates
-    private static final String SQL_SELECT_COLUMN_METADATA_TEMPLATE = "SELECT * FROM `%s%s"
-            + COLUMN_METADATA_TABLE_SUFFIX + "`";
-    private static final String SQL_SELECT_DATASETS_TEMPLATE = format(
-            "SELECT `%s`, `%s` FROM `%%s%s`",
-            DATASETS_TABLE_COLUMN_NAME,
-            DATASETS_TABLE_COLUMN_ARCHIVE_STORAGE_DIRECTORY,
-            DATASETS_TABLE_SUFFIX
-    );
+    private static final String SQL_SELECT_DATASETS = "SELECT name, archive_storage_path"
+            + " FROM `%sdatasets` WHERE is_deleted = FALSE";
+    private static final String SQL_SELECT_COLUMNS = "SELECT c.name, c.type"
+            + " FROM `%1$scolumn_metadata` c JOIN `%1$sdatasets` d ON d.id = c.dataset_id"
+            + " WHERE d.name = ? AND d.is_deleted = FALSE";
 
     private static final Logger log = Logger.get(ClpMySqlMetadataProvider.class);
 
@@ -69,26 +57,28 @@ public class ClpMySqlMetadataProvider implements ClpMetadataProvider {
 
     @Override
     public List<ClpColumnHandle> listColumnHandles(SchemaTableName schemaTableName) {
-        String query = format(
-                SQL_SELECT_COLUMN_METADATA_TEMPLATE,
-                config.getMetadataTablePrefix(),
-                schemaTableName.getTableName()
-        );
+        String prefix = config.getMetadataTablePrefix();
+        String tableName = schemaTableName.getTableName();
         ClpSchemaTree schemaTree = new ClpSchemaTree(config.isPolymorphicTypeEnabled());
         try (
                 Connection connection = getConnection();
-                PreparedStatement statement = connection.prepareStatement(query)
+                PreparedStatement statement = connection.prepareStatement(
+                        format(SQL_SELECT_COLUMNS, prefix)
+                )
         ) {
-            try (ResultSet resultSet = statement.executeQuery()) {
-                while (resultSet.next()) {
-                    schemaTree.addColumn(
-                            resultSet.getString(COLUMN_METADATA_TABLE_COLUMN_NAME),
-                            resultSet.getByte(COLUMN_METADATA_TABLE_COLUMN_TYPE)
-                    );
+            statement.setString(1, tableName);
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    String name = new String(rows.getBytes("name"), UTF_8);
+                    schemaTree.addColumn(name, rows.getByte("type"));
                 }
             }
         } catch (SQLException e) {
-            log.warn("Failed to load table schema for %s: %s", schemaTableName.getTableName(), e);
+            throw new PrestoException(
+                    CLP_UNSUPPORTED_METADATA_SOURCE,
+                    "Failed to load columns for dataset " + tableName,
+                    e
+            );
         }
         return schemaTree.collectColumnHandles();
     }
@@ -96,25 +86,23 @@ public class ClpMySqlMetadataProvider implements ClpMetadataProvider {
     @Override
     public List<ClpTableHandle> listTableHandles(String schemaName) {
         ImmutableList.Builder<ClpTableHandle> tableHandles = new ImmutableList.Builder<>();
-        String query = format(SQL_SELECT_DATASETS_TEMPLATE, config.getMetadataTablePrefix());
+        String prefix = config.getMetadataTablePrefix();
         try (
                 Connection connection = getConnection();
                 Statement statement = connection.createStatement();
-                ResultSet resultSet = statement.executeQuery(query)
+                ResultSet resultSet = statement.executeQuery(format(SQL_SELECT_DATASETS, prefix))
         ) {
             while (resultSet.next()) {
-                String tableName = resultSet.getString(DATASETS_TABLE_COLUMN_NAME);
-                String archiveStorageDirectory = resultSet.getString(
-                        DATASETS_TABLE_COLUMN_ARCHIVE_STORAGE_DIRECTORY
-                );
+                String tableName = resultSet.getString("name");
+                String archiveStoragePath = resultSet.getString("archive_storage_path");
                 if (
-                    isValidIdentifier(tableName) && archiveStorageDirectory != null
-                            && !archiveStorageDirectory.isEmpty()
+                    isValidIdentifier(tableName) && archiveStoragePath != null
+                            && !archiveStoragePath.isEmpty()
                 ) {
                     tableHandles.add(
                             new ClpTableHandle(
                                     new SchemaTableName(schemaName, tableName),
-                                    archiveStorageDirectory
+                                    archiveStoragePath
                             )
                     );
                 } else {
@@ -122,7 +110,11 @@ public class ClpMySqlMetadataProvider implements ClpMetadataProvider {
                 }
             }
         } catch (SQLException e) {
-            log.warn("Failed to load table names: %s", e);
+            throw new PrestoException(
+                    CLP_UNSUPPORTED_METADATA_SOURCE,
+                    "Failed to list datasets from shared CLP metadata tables",
+                    e
+            );
         }
         return tableHandles.build();
     }
