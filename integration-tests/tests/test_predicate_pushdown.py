@@ -71,6 +71,42 @@ def test_negated_like_over_mixed_string_types(client: PrestoClient) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "table",
+    [
+        pytest.param("http_logs", marks=pytest.mark.archive, id="archive"),
+        pytest.param("http_logs_ir", marks=pytest.mark.ir, id="ir"),
+    ],
+)
+@pytest.mark.parametrize(
+    "predicate",
+    [
+        pytest.param("method = 'GET' OR responseTimeMs BETWEEN 100 AND 130", id="between"),
+        pytest.param("responseTimeMs NOT BETWEEN 30 AND 100 OR method = 'GET'", id="not-between"),
+    ],
+)
+def test_between_inside_or(client: PrestoClient, table: str, predicate: str) -> None:
+    """
+    The bounds of a BETWEEN in one branch of an OR apply to that branch only, negated or not.
+
+    Both predicates select the same seven requests. req-105 is a GET that took 155 ms, which is
+    above the first range. req-101 and req-108 aren't GETs, and both took longer than the second
+    range.
+    """
+    rows = client.run(
+        f"SELECT requestId FROM clp.default.{table} WHERE {predicate} ORDER BY requestId"
+    )
+    assert rows == [
+        ["req-100"],
+        ["req-101"],
+        ["req-102"],
+        ["req-105"],
+        ["req-107"],
+        ["req-108"],
+        ["req-109"],
+    ]
+
+
 @pytest.mark.udf
 def test_predicates_through_udfs(client: PrestoClient) -> None:
     """Runs the same predicate through the CLP_GET_* UDFs, so that both access paths are covered."""
