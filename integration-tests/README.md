@@ -53,7 +53,7 @@ presto-cli --server localhost:18080 --catalog clp --schema default --execute "SH
 
 ## Configuration
 
-Four variables override the defaults, on both the task path and a manual `docker compose` run:
+Five variables override the defaults, on both the task path and a manual `docker compose` run:
 
 | Variable | Default | What it changes |
 | --- | --- | --- |
@@ -61,6 +61,7 @@ Four variables override the defaults, on both the task path and a manual `docker
 | `CLP_PLUGIN_INSTALLER_IMAGE` | `ghcr.io/y-scope/clp-plugin-presto-connector:0.1.0-SNAPSHOT` | Installer image produced by `task package` |
 | `CLP_INTEGRATION_TEST_FIXTURE_DIR` | `./fixtures` | Fixture tree mounted by the cluster |
 | `CLP_INTEGRATION_TEST_COORDINATOR_PORT` | `18080` | Host port that the coordinator is published on |
+| `CLP_INTEGRATION_TEST_FUZZ_PROFILE` | `pr` | How widely the [randomized tests](#randomized-tests) search |
 
 Only the coordinator's port is published, and it defaults to 18080 rather than 8080 to stay clear
 of whatever else is running. The ports inside the containers are fixed and cannot collide with the
@@ -110,6 +111,68 @@ The list form matters: CLP stores a field under every type it was written with, 
 splits those into suffixed columns (`timestamp_bigint`, `timestamp_double`). A map keyed by field
 name could only declare one, silently misrepresenting any polymorphic field.
 
+## Randomized tests
+
+`tests/test_pushdown_fuzz.py` checks predicate pushdown with generated `WHERE` clauses instead of
+hand-written ones. Each example takes three steps, and none of them needs anything prepared beyond
+a fixture table:
+
+1. **Generate a predicate.** [Hypothesis][hypothesis] draws comparisons, `BETWEEN`, `IN`, `LIKE`,
+   and `IS NULL` over the table's columns and combines them with `NOT`, `AND`, and `OR`. The
+   literals are the values in the table's `.ndjson` records and the integers beside them, so a
+   predicate usually selects some records and rejects others.
+2. **Compute the expected rows.** `predicates.evaluate` applies the predicate to every `.ndjson`
+   record by SQL's rules. A comparison with a field that is absent or `null` is neither true nor
+   false, and a `WHERE` clause keeps a row only when its predicate is true.
+3. **Compare.** The test runs `SELECT requestId FROM <table> WHERE <predicate>` and fails if the
+   rows differ from the expected ones.
+
+The tests cover the `http_logs` and `http_logs_ir` tables, separately for integer columns, string
+columns, and both together, so that a failure in one group doesn't hide the others.
+
+### Reading a failure
+
+Hypothesis doesn't report the first predicate that fails. It retries simpler ones until it finds
+the smallest that still fails, and reports that:
+
+```text
+WHERE (responseTimeMs = 17 OR NOT (status BETWEEN 199 AND 199))
+  missing rows:    ['req-100', 'req-101', 'req-102', 'req-103', 'req-104', ...]
+  unexpected rows: []
+  Presto's own evaluation matches the records, so the pushed-down query is wrong.
+```
+
+The last line comes from a second query, `SELECT requestId, (<predicate>) FROM <table>`. Without a
+`WHERE` clause the connector has nothing to translate, so Presto evaluates the predicate itself. If
+Presto agrees with the records, the connector's translation of the predicate is wrong. If Presto
+disagrees too, look at the generator and at `evaluate` before the connector.
+
+To reproduce a failure, run the reported predicate from any Presto client, as shown in
+[Running the tests from the host](#running-the-tests-from-the-host). Once it is fixed, add the
+predicate to `tests/test_predicate_pushdown.py`, so that every later run checks it by name.
+
+### Profiles
+
+`CLP_INTEGRATION_TEST_FUZZ_PROFILE` selects how widely each test searches:
+
+| Profile | Examples per test | Examples drawn | Used by |
+| --- | --- | --- | --- |
+| `pr` | 50 | The same on every run | Pull requests and local runs |
+| `nightly` | 300 | New on every run | The scheduled workflow |
+
+A pull request therefore fails only because of its own change, and the scheduled run is the one
+that finds new predicates. To run the wider search by hand:
+
+```shell
+CLP_INTEGRATION_TEST_FUZZ_PROFILE=nightly task integration-tests:test -- -m fuzz
+```
+
+### Covering another table
+
+A table can be added to the test's `table` parameters if it has a `schema.json`, keeps its
+`.ndjson` records, and gives every record a unique `requestId`. Predicates are generated for its
+`Integer`, `VarString`, and `ClpString` columns.
+
 ## Known failures
 
 Two tests are marked `xfail` and do not block.
@@ -129,3 +192,5 @@ SELECT COUNT(*) FROM timestamps WHERE timestamp_timestamp = TIMESTAMP '2025-04-3
 The two tests assert 4, so they fail today. `test_projected_and_filtered_disagree` asserts today's
 numbers instead, so the suite fails if the behaviour ever changes. Fixing it needs a decision about
 whether this connector or CLP should change.
+
+[hypothesis]: https://hypothesis.readthedocs.io
