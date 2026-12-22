@@ -128,8 +128,22 @@ public class TestClpFilterToKql extends TestClpQueryBase {
         SessionHolder sessionHolder = new SessionHolder();
 
         // Normal cases
-        testPushDown(sessionHolder, "fare BETWEEN 0 AND 5", "fare >= 0 AND fare <= 5", null);
-        testPushDown(sessionHolder, "fare BETWEEN 5 AND 0", "fare >= 5 AND fare <= 0", null);
+        testPushDown(sessionHolder, "fare BETWEEN 0 AND 5", "(fare >= 0 AND fare <= 5)", null);
+        testPushDown(sessionHolder, "fare BETWEEN 5 AND 0", "(fare >= 5 AND fare <= 0)", null);
+
+        // The range is a single operand of an enclosing NOT or OR.
+        testPushDown(
+                sessionHolder,
+                "NOT (fare BETWEEN 0 AND 5)",
+                "NOT (fare >= 0 AND fare <= 5)",
+                null
+        );
+        testPushDown(
+                sessionHolder,
+                "city.Region.Id = 1 OR fare BETWEEN 0 AND 5",
+                "(city.Region.Id: 1 OR (fare >= 0 AND fare <= 5))",
+                null
+        );
 
         // No push down for non-constant expressions
         testPushDown(
@@ -356,7 +370,7 @@ public class TestClpFilterToKql extends TestClpQueryBase {
         testPushDown(
                 sessionHolder,
                 "clpTimestamp BETWEEN TIMESTAMP '2023-01-01 00:00:00.000' AND TIMESTAMP '2023-01-02 00:00:00.000'",
-                "clpTimestamp >= timestamp(\"1672531200000\", \"\\L\") AND clpTimestamp <= timestamp(\"1672617600000\", \"\\L\")",
+                "(clpTimestamp >= timestamp(\"1672531200000\", \"\\L\") AND clpTimestamp <= timestamp(\"1672617600000\", \"\\L\"))",
                 null
         );
     }
@@ -403,7 +417,7 @@ public class TestClpFilterToKql extends TestClpQueryBase {
         testPushDown(
                 sessionHolder,
                 "CLP_WILDCARD_INT_COLUMN() BETWEEN 0 AND 5",
-                "* >= 0 AND * <= 5",
+                "(* >= 0 AND * <= 5)",
                 null
         );
         testPushDown(
