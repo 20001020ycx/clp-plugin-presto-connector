@@ -163,3 +163,30 @@ def test_array_field(client: PrestoClient) -> None:
         "SELECT event.tags FROM clp.default.nested_events WHERE event.type = 'storage'"
     )
     assert rows == [[['"filesystem"', '"monitoring"']]]
+
+
+@pytest.mark.udf
+def test_explore_not_between_with_missing_field(client: PrestoClient) -> None:
+    """Exploration only: multi_archive also holds records without responseTimeMs."""
+    rows = client.run(
+        "SELECT CLP_GET_STRING('requestId'), CLP_GET_BIGINT('responseTimeMs')"
+        " FROM clp.default.multi_archive"
+        " WHERE CLP_GET_BIGINT('responseTimeMs') NOT BETWEEN 30 AND 100"
+        " ORDER BY 1"
+    )
+    assert rows == [
+        ["req-100", 25],
+        ["req-101", 110],
+        ["req-102", 18],
+        ["req-105", 155],
+        ["req-108", 128],
+    ]
+
+
+@pytest.mark.udf
+def test_explore_not_equal_with_missing_field(client: PrestoClient) -> None:
+    """Exploration only: != on a field that some records lack."""
+    rows = client.run(
+        "SELECT count(*) FROM clp.default.multi_archive WHERE CLP_GET_BIGINT('status') != 200"
+    )
+    assert rows == [[2]]
