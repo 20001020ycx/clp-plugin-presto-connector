@@ -6,18 +6,6 @@
   </Match>
 
   <Match>
-    <Bug category="SECURITY" pattern="DMI_EMPTY_DB_PASSWORD" />
-    <Class name="com.facebook.presto.plugin.clp.ClpMetadataDbSetUp" />
-    <Justification>False positive: Testing database intentionally uses empty password, no security breach.</Justification>
-  </Match>
-
-  <!-- TODO: These are valid SpotBugs findings that will be fixed in a future PR. -->
-  <Match>
-    <Bug category="BAD_PRACTICE" pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2" />
-    <Class name="~com\.facebook\.presto\.plugin\.clp\.mockdb\..*" />
-  </Match>
-
-  <Match>
     <Bug category="BAD_PRACTICE" pattern="CT_CONSTRUCTOR_THROW" />
     <Class name="~com\.facebook\.presto\.plugin\.clp\.(metadata\.ClpMySqlMetadataProvider|split\.ClpMySqlSplitProvider)" />
   </Match>

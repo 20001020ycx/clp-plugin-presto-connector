@@ -24,6 +24,7 @@ import static com.facebook.presto.plugin.clp.metadata.ClpSchemaTreeNodeType.Unst
 import static com.facebook.presto.plugin.clp.metadata.ClpSchemaTreeNodeType.VarString;
 import static com.facebook.presto.testing.TestingConnectorSession.SESSION;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertThrows;
 
 import java.util.HashSet;
 import java.util.Optional;
@@ -32,9 +33,9 @@ import com.facebook.presto.common.type.ArrayType;
 import com.facebook.presto.common.type.RowType;
 import com.facebook.presto.spi.ColumnMetadata;
 import com.facebook.presto.spi.ConnectorTableMetadata;
+import com.facebook.presto.spi.PrestoException;
 import com.facebook.presto.spi.SchemaTableName;
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -43,48 +44,34 @@ import org.testng.annotations.Test;
 import com.facebook.presto.plugin.clp.metadata.ClpMetadataProvider;
 import com.facebook.presto.plugin.clp.metadata.ClpMySqlMetadataProvider;
 import com.facebook.presto.plugin.clp.mockdb.ClpMockMetadataDatabase;
-import com.facebook.presto.plugin.clp.mockdb.table.ColumnMetadataTableRows;
 
 @Test(singleThreaded = true)
 public class TestClpMetadata {
     private static final String TABLE_NAME = "test_metadata";
     private ClpMockMetadataDatabase mockMetadataDatabase;
+    private ClpMetadataProvider metadataProvider;
     private ClpMetadata metadata;
 
     @BeforeMethod
     public void setUp() {
-        mockMetadataDatabase = ClpMockMetadataDatabase.builder().build();
-        mockMetadataDatabase.addTableToDatasetsTableIfNotExist(ImmutableList.of(TABLE_NAME));
-        mockMetadataDatabase.addColumnMetadata(
-                ImmutableMap.of(
-                        TABLE_NAME,
-                        new ColumnMetadataTableRows(
-                                ImmutableList.of("a", "a", "b", "b", "c.d", "c.e", "f.g.h"),
-                                ImmutableList.of(
-                                        Integer,
-                                        ClpString,
-                                        Float,
-                                        ClpString,
-                                        Boolean,
-                                        VarString,
-                                        UnstructuredArray
-                                )
-                        )
-                )
-        );
-        ClpConfig config = new ClpConfig().setPolymorphicTypeEnabled(true).setMetadataDbUrl(
-                mockMetadataDatabase.getUrl()
-        ).setMetadataDbUser(mockMetadataDatabase.getUsername()).setMetadataDbPassword(
-                mockMetadataDatabase.getPassword()
-        ).setMetadataTablePrefix(mockMetadataDatabase.getTablePrefix());
-        ClpMetadataProvider metadataProvider = new ClpMySqlMetadataProvider(config);
+        mockMetadataDatabase = new ClpMockMetadataDatabase();
+        mockMetadataDatabase.addDataset(TABLE_NAME, "/archives/test_metadata");
+        mockMetadataDatabase.addColumn(TABLE_NAME, "a", Integer);
+        mockMetadataDatabase.addColumn(TABLE_NAME, "a", ClpString);
+        mockMetadataDatabase.addColumn(TABLE_NAME, "b", Float);
+        mockMetadataDatabase.addColumn(TABLE_NAME, "b", ClpString);
+        mockMetadataDatabase.addColumn(TABLE_NAME, "c.d", Boolean);
+        mockMetadataDatabase.addColumn(TABLE_NAME, "c.e", VarString);
+        mockMetadataDatabase.addColumn(TABLE_NAME, "f.g.h", UnstructuredArray);
+        ClpConfig config = mockMetadataDatabase.getConfig();
+        metadataProvider = new ClpMySqlMetadataProvider(config);
         metadata = new ClpMetadata(config, metadataProvider);
     }
 
     @AfterMethod
     public void tearDown() {
         if (null != mockMetadataDatabase) {
-            mockMetadataDatabase.teardown();
+            mockMetadataDatabase.close();
         }
     }
 
@@ -94,7 +81,20 @@ public class TestClpMetadata {
     }
 
     @Test
+    public void testIncompatibleSchemaDoesNotLookLikeAnEmptyCatalog() {
+        mockMetadataDatabase.execute("ALTER TABLE test_datasets DROP COLUMN archive_storage_path");
+        assertThrows(
+                PrestoException.class,
+                () -> metadataProvider.listTableHandles(DEFAULT_SCHEMA_NAME)
+        );
+    }
+
+    @Test
     public void testListTables() {
+        mockMetadataDatabase.addDataset("retired", "/archives/retired");
+        mockMetadataDatabase.execute(
+                "UPDATE test_datasets SET is_deleted = TRUE WHERE name = 'retired'"
+        );
         ImmutableSet.Builder<SchemaTableName> builder = ImmutableSet.builder();
         builder.add(new SchemaTableName(DEFAULT_SCHEMA_NAME, TABLE_NAME));
         assertEquals(
@@ -125,10 +125,14 @@ public class TestClpMetadata {
 
     @Test
     public void testGetTableMetadata() {
+        // A different dataset's type for the same path must not change this table's schema.
+        mockMetadataDatabase.addDataset("other", "prefix/other");
+        mockMetadataDatabase.addColumn("other", "a", Boolean);
         ClpTableHandle clpTableHandle = (ClpTableHandle)metadata.getTableHandle(
                 SESSION,
                 new SchemaTableName(DEFAULT_SCHEMA_NAME, TABLE_NAME)
         );
+        assertEquals(clpTableHandle.getTablePath(), "/archives/test_metadata");
         ConnectorTableMetadata tableMetadata = metadata.getTableMetadata(SESSION, clpTableHandle);
         ImmutableSet<ColumnMetadata> columnMetadata = ImmutableSet.<ColumnMetadata>builder().add(
                 ColumnMetadata.builder().setName("a_bigint").setType(BIGINT).setNullable(true)
