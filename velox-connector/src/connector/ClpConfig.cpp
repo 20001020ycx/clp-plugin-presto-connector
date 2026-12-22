@@ -14,67 +14,62 @@
  * limitations under the License.
  */
 
-#include <boost/algorithm/string.hpp>
+#include "connector/ClpConfig.h"
 
 #include "velox/common/base/Exceptions.h"
 #include "velox/common/config/Config.h"
-#include "connector/ClpConfig.h"
+#include <boost/algorithm/string.hpp>
+
 #include "connector/search_lib/ClpPackageS3AuthProvider.h"
 
 namespace facebook::velox::connector::clp {
-
 namespace {
-
-ClpConfig::S3AuthProvider stringToS3AuthProvider(const std::string& strValue) {
-  auto upperValue = boost::algorithm::to_upper_copy(strValue);
-  VELOX_CHECK(!upperValue.empty());
-  if (upperValue == "CLP_PACKAGE") {
-    return ClpConfig::S3AuthProvider::kClpPackage;
-  }
-  VELOX_UNSUPPORTED("Unsupported s3 auth provider type: {}.", strValue);
-}
-
-ClpConfig::StorageType stringToStorageType(const std::string& strValue) {
-  auto upperValue = boost::algorithm::to_upper_copy(strValue);
-  if (upperValue == "FS") {
-    return ClpConfig::StorageType::kFs;
-  }
-  if (upperValue == "S3") {
-    return ClpConfig::StorageType::kS3;
-  }
-  VELOX_UNSUPPORTED("Unsupported storage type: {}.", strValue);
-}
-
-} // namespace
-
-ClpConfig::ClpConfig(std::shared_ptr<const config::ConfigBase> config) {
-  VELOX_CHECK_NOT_NULL(config, "Config is null for CLP initialization");
-  config_ = std::move(config);
-
-  storageType_ =
-      stringToStorageType(config_->get<std::string>(kStorageType, "FS"));
-
-  if (StorageType::kS3 == storageType_) {
-    // Set up S3 environment variables needed by CLP using configured auth
-    // provider
-    switch (
-        stringToS3AuthProvider(config_->get<std::string>(kAuthProvider, ""))) {
-      case S3AuthProvider::kClpPackage:
-        s3AuthProvider_ = std::make_shared<ClpPackageS3AuthProvider>(config_);
-        break;
-      default:
-        VELOX_FAIL();
+ClpConfig::S3AuthProvider stringToS3AuthProvider(std::string const& strValue) {
+    auto upperValue = boost::algorithm::to_upper_copy(strValue);
+    VELOX_CHECK(!upperValue.empty());
+    if (upperValue == "CLP_PACKAGE") {
+        return ClpConfig::S3AuthProvider::kClpPackage;
     }
-    VELOX_CHECK(s3AuthProvider_->exportAuthEnvironmentVariables());
-  }
+    VELOX_UNSUPPORTED("Unsupported s3 auth provider type: {}.", strValue);
+}
+
+ClpConfig::StorageType stringToStorageType(std::string const& strValue) {
+    auto upperValue = boost::algorithm::to_upper_copy(strValue);
+    if (upperValue == "FS") {
+        return ClpConfig::StorageType::kFs;
+    }
+    if (upperValue == "S3") {
+        return ClpConfig::StorageType::kS3;
+    }
+    VELOX_UNSUPPORTED("Unsupported storage type: {}.", strValue);
+}
+}  // namespace
+
+ClpConfig::ClpConfig(std::shared_ptr<config::ConfigBase const> config) {
+    VELOX_CHECK_NOT_NULL(config, "Config is null for CLP initialization");
+    config_ = std::move(config);
+
+    storageType_ = stringToStorageType(config_->get<std::string>(kStorageType, "FS"));
+
+    if (StorageType::kS3 == storageType_) {
+        // Set up S3 environment variables needed by CLP using configured auth
+        // provider
+        switch (stringToS3AuthProvider(config_->get<std::string>(kAuthProvider, ""))) {
+            case S3AuthProvider::kClpPackage:
+                s3AuthProvider_ = std::make_shared<ClpPackageS3AuthProvider>(config_);
+                break;
+            default:
+                VELOX_FAIL();
+        }
+        VELOX_CHECK(s3AuthProvider_->exportAuthEnvironmentVariables());
+    }
 }
 
 std::shared_ptr<ClpS3AuthProviderBase> ClpConfig::s3AuthProvider() const {
-  return s3AuthProvider_;
+    return s3AuthProvider_;
 }
 
 ClpConfig::StorageType ClpConfig::storageType() const {
-  return storageType_;
+    return storageType_;
 }
-
-} // namespace facebook::velox::connector::clp
+}  // namespace facebook::velox::connector::clp

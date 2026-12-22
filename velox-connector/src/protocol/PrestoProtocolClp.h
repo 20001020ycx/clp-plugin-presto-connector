@@ -20,43 +20,44 @@
 #include "presto_cpp/presto_protocol/core/presto_protocol_core.h"
 
 namespace facebook::presto::protocol::clp {
-
 struct ClpTransactionHandle : public ConnectorTransactionHandle {
-  String instance = {};
+    String instance = {};
 
-  ClpTransactionHandle() noexcept { _type = "clp"; }
+    ClpTransactionHandle() noexcept { _type = "clp"; }
 };
 
 struct ClpColumnHandle : public ColumnHandle {
-  String columnName = {};
-  String originalColumnName = {};
-  Type columnType = {};
+    String columnName = {};
+    String originalColumnName = {};
+    Type columnType = {};
 
-  ClpColumnHandle() noexcept { _type = "clp"; }
+    ClpColumnHandle() noexcept { _type = "clp"; }
 };
 
-enum class SplitType { ARCHIVE, IR };
+enum class SplitType {
+    ARCHIVE,
+    IR
+};
 
 struct ClpSplit : public ConnectorSplit {
-  String path = {};
-  SplitType type = {};
-  std::shared_ptr<String> kqlQuery = {};
+    String path = {};
+    SplitType type = {};
+    std::shared_ptr<String> kqlQuery = {};
 
-  ClpSplit() noexcept { _type = "clp"; }
+    ClpSplit() noexcept { _type = "clp"; }
 };
 
 struct ClpTableHandle : public ConnectorTableHandle {
-  SchemaTableName schemaTableName = {};
-  String tablePath = {};
+    SchemaTableName schemaTableName = {};
+    String tablePath = {};
 
-  ClpTableHandle() noexcept { _type = "clp"; }
+    ClpTableHandle() noexcept { _type = "clp"; }
 };
 
 struct ClpTableLayoutHandle : public ConnectorTableLayoutHandle {
     ClpTableHandle table = {};
     std::shared_ptr<String> kqlQuery = {};
 
-  ClpTableLayoutHandle() noexcept { _type = "clp"; }
+    ClpTableLayoutHandle() noexcept { _type = "clp"; }
 };
-
-} // namespace facebook::presto::protocol::clp
+}  // namespace facebook::presto::protocol::clp

@@ -15,40 +15,40 @@
  */
 
 #include "connector/ClpConnector.h"
+
 #include "connector/ClpDataSource.h"
 
 namespace facebook::velox::connector::clp {
-
-ClpConnector::ClpConnector(
-    const std::string& id,
-    std::shared_ptr<const config::ConfigBase> config)
-    : Connector(id), config_(std::make_shared<ClpConfig>(std::move(config))) {}
+ClpConnector::ClpConnector(std::string const& id, std::shared_ptr<config::ConfigBase const> config)
+        : Connector(id),
+          config_(std::make_shared<ClpConfig>(std::move(config))) {}
 
 std::unique_ptr<DataSource> ClpConnector::createDataSource(
-    const RowTypePtr& outputType,
-    const ConnectorTableHandlePtr& tableHandle,
-    const connector::ColumnHandleMap& columnHandles,
-    ConnectorQueryCtx* connectorQueryCtx) {
-  return std::make_unique<ClpDataSource>(
-      outputType,
-      tableHandle,
-      columnHandles,
-      connectorQueryCtx->memoryPool(),
-      config_);
+        RowTypePtr const& outputType,
+        ConnectorTableHandlePtr const& tableHandle,
+        connector::ColumnHandleMap const& columnHandles,
+        ConnectorQueryCtx* connectorQueryCtx
+) {
+    return std::make_unique<ClpDataSource>(
+            outputType,
+            tableHandle,
+            columnHandles,
+            connectorQueryCtx->memoryPool(),
+            config_
+    );
 }
 
 std::unique_ptr<DataSink> ClpConnector::createDataSink(
-    RowTypePtr inputType,
-    ConnectorInsertTableHandlePtr connectorInsertTableHandle,
-    ConnectorQueryCtx* connectorQueryCtx,
-    CommitStrategy commitStrategy) {
-  VELOX_NYI("createDataSink for ClpConnector is not implemented!");
+        RowTypePtr inputType,
+        ConnectorInsertTableHandlePtr connectorInsertTableHandle,
+        ConnectorQueryCtx* connectorQueryCtx,
+        CommitStrategy commitStrategy
+) {
+    VELOX_NYI("createDataSink for ClpConnector is not implemented!");
 }
 
-ClpConnectorFactory::ClpConnectorFactory()
-    : ConnectorFactory(kClpConnectorName) {}
+ClpConnectorFactory::ClpConnectorFactory() : ConnectorFactory(kClpConnectorName) {}
 
-ClpConnectorFactory::ClpConnectorFactory(const char* connectorName)
-    : ConnectorFactory(connectorName) {}
-
-} // namespace facebook::velox::connector::clp
+ClpConnectorFactory::ClpConnectorFactory(char const* connectorName)
+        : ConnectorFactory(connectorName) {}
+}  // namespace facebook::velox::connector::clp

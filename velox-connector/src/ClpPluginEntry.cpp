@@ -12,17 +12,20 @@
  * limitations under the License.
  */
 
-#include "ClpPrestoToVeloxConnector.h"
 #include "presto_cpp/main/connectors/Registration.h"
+
+#include "ClpPrestoToVeloxConnector.h"
 #include "connector/ClpConnector.h"
 
 /// Entry point called by presto_server after dlopen().
 extern "C" __attribute__((visibility("default"))) void registerExtensions() {
-  facebook::presto::registerConnectorFactory(
-      std::make_shared<facebook::velox::connector::clp::ClpConnectorFactory>());
+    facebook::presto::registerConnectorFactory(
+            std::make_shared<facebook::velox::connector::clp::ClpConnectorFactory>()
+    );
 
-  facebook::presto::registerPrestoToVeloxConnector(
-      std::make_unique<facebook::presto::ClpPrestoToVeloxConnector>(
-          facebook::velox::connector::clp::ClpConnectorFactory::
-              kClpConnectorName));
+    facebook::presto::registerPrestoToVeloxConnector(
+            std::make_unique<facebook::presto::ClpPrestoToVeloxConnector>(
+                    facebook::velox::connector::clp::ClpConnectorFactory::kClpConnectorName
+            )
+    );
 }

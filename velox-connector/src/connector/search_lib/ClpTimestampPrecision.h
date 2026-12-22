@@ -19,12 +19,11 @@
 #include <cstdint>
 
 namespace facebook::velox::connector::clp::search_lib {
-
 enum class InputTimestampPrecision : uint8_t {
-  Seconds,
-  Milliseconds,
-  Microseconds,
-  Nanoseconds
+    Seconds,
+    Milliseconds,
+    Microseconds,
+    Nanoseconds
 };
 
 /// Estimates the precision of an epoch timestamp as seconds, milliseconds,
@@ -44,20 +43,19 @@ enum class InputTimestampPrecision : uint8_t {
 /// @return the estimated timestamp precision
 template <typename T>
 auto estimatePrecision(T timestamp) -> InputTimestampPrecision {
-  constexpr int64_t kEpochMilliseconds1971{31536000000};
-  constexpr int64_t kEpochMicroseconds1971{31536000000000};
-  constexpr int64_t kEpochNanoseconds1971{31536000000000000};
-  auto absTimestamp = timestamp >= 0 ? timestamp : -timestamp;
+    constexpr int64_t kEpochMilliseconds1971{31'536'000'000};
+    constexpr int64_t kEpochMicroseconds1971{31'536'000'000'000};
+    constexpr int64_t kEpochNanoseconds1971{31'536'000'000'000'000};
+    auto absTimestamp = timestamp >= 0 ? timestamp : -timestamp;
 
-  if (absTimestamp > kEpochNanoseconds1971) {
-    return InputTimestampPrecision::Nanoseconds;
-  } else if (absTimestamp > kEpochMicroseconds1971) {
-    return InputTimestampPrecision::Microseconds;
-  } else if (absTimestamp > kEpochMilliseconds1971) {
-    return InputTimestampPrecision::Milliseconds;
-  } else {
-    return InputTimestampPrecision::Seconds;
-  }
+    if (absTimestamp > kEpochNanoseconds1971) {
+        return InputTimestampPrecision::Nanoseconds;
+    } else if (absTimestamp > kEpochMicroseconds1971) {
+        return InputTimestampPrecision::Microseconds;
+    } else if (absTimestamp > kEpochMilliseconds1971) {
+        return InputTimestampPrecision::Milliseconds;
+    } else {
+        return InputTimestampPrecision::Seconds;
+    }
 }
-
-} // namespace facebook::velox::connector::clp::search_lib
+}  // namespace facebook::velox::connector::clp::search_lib

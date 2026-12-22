@@ -23,58 +23,53 @@
 namespace clp_s {
 class ArchiveReader;
 class SchemaReader;
-} // namespace clp_s
+}  // namespace clp_s
 
 namespace clp_s::search {
 class SchemaMatch;
-} // namespace clp_s::search
+}  // namespace clp_s::search
 
 namespace facebook::velox::connector::clp::search_lib {
-
 class ClpQueryRunner;
 
 /// A query execution implementation that manages the lifecycle of a query on a
 /// CLP-S archive.
 class ClpArchiveCursor final : public BaseClpCursor {
- public:
-  explicit ClpArchiveCursor(
-      clp_s::InputSource inputSource,
-      std::string_view splitPath);
-  ~ClpArchiveCursor() override;
+public:
+    explicit ClpArchiveCursor(clp_s::InputSource inputSource, std::string_view splitPath);
+    ~ClpArchiveCursor() override;
 
-  uint64_t fetchNext(uint64_t numRows) override;
+    uint64_t fetchNext(uint64_t numRows) override;
 
-  size_t getNumFilteredRows() const override;
+    size_t getNumFilteredRows() const override;
 
-  VectorPtr createVector(
-      memory::MemoryPool* pool,
-      const TypePtr& vectorType,
-      size_t vectorSize) override;
+    VectorPtr
+    createVector(memory::MemoryPool* pool, TypePtr const& vectorType, size_t vectorSize) override;
 
- protected:
-  ErrorCode loadSplit() override;
+protected:
+    ErrorCode loadSplit() override;
 
- private:
-  std::shared_ptr<clp_s::ArchiveReader> archiveReader_;
-  clp_s::SchemaReader* schemaReader_;
-  int32_t currentSchemaId_{-1};
-  size_t currentSchemaIndex_{0};
-  bool currentSchemaTableLoaded_{false};
-  std::shared_ptr<std::vector<uint64_t>> filteredRowIndices_;
-  std::vector<int32_t> matchedSchemas_;
-  std::shared_ptr<ClpQueryRunner> queryRunner_;
-  size_t columnIndex_{0};
-  size_t projectedColumnIndex_{0};
-  std::unordered_set<size_t> jsonStringColumnIndices_;
-  std::shared_ptr<clp_s::search::SchemaMatch> schemaMatch_;
+private:
+    std::shared_ptr<clp_s::ArchiveReader> archiveReader_;
+    clp_s::SchemaReader* schemaReader_;
+    int32_t currentSchemaId_{-1};
+    size_t currentSchemaIndex_{0};
+    bool currentSchemaTableLoaded_{false};
+    std::shared_ptr<std::vector<uint64_t>> filteredRowIndices_;
+    std::vector<int32_t> matchedSchemas_;
+    std::shared_ptr<ClpQueryRunner> queryRunner_;
+    size_t columnIndex_{0};
+    size_t projectedColumnIndex_{0};
+    std::unordered_set<size_t> jsonStringColumnIndices_;
+    std::shared_ptr<clp_s::search::SchemaMatch> schemaMatch_;
 
-  const std::vector<clp_s::BaseColumnReader*>& getProjectedColumns() const;
+    std::vector<clp_s::BaseColumnReader*> const& getProjectedColumns() const;
 
-  VectorPtr createVectorHelper(
-      memory::MemoryPool* pool,
-      const TypePtr& vectorType,
-      size_t vectorSize,
-      const std::vector<clp_s::BaseColumnReader*>& projectedColumns);
+    VectorPtr createVectorHelper(
+            memory::MemoryPool* pool,
+            TypePtr const& vectorType,
+            size_t vectorSize,
+            std::vector<clp_s::BaseColumnReader*> const& projectedColumns
+    );
 };
-
-} // namespace facebook::velox::connector::clp::search_lib
+}  // namespace facebook::velox::connector::clp::search_lib

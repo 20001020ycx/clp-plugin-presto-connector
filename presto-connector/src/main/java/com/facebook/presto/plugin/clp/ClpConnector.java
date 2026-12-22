@@ -27,6 +27,7 @@ import com.facebook.presto.spi.connector.ConnectorSplitManager;
 import com.facebook.presto.spi.connector.ConnectorTransactionHandle;
 import com.facebook.presto.spi.function.FunctionMetadataManager;
 import com.facebook.presto.spi.function.StandardFunctionResolution;
+import com.facebook.presto.spi.relation.DomainTranslator;
 import com.facebook.presto.spi.transaction.IsolationLevel;
 
 import com.facebook.presto.plugin.clp.codec.ClpConnectorCodecProvider;
@@ -41,6 +42,7 @@ public class ClpConnector implements Connector {
     private final ClpSplitManager splitManager;
     private final FunctionMetadataManager functionManager;
     private final StandardFunctionResolution functionResolution;
+    private final DomainTranslator domainTranslator;
     private final TypeManager typeManager;
 
     @Inject
@@ -51,6 +53,7 @@ public class ClpConnector implements Connector {
             ClpSplitManager splitManager,
             FunctionMetadataManager functionManager,
             StandardFunctionResolution functionResolution,
+            DomainTranslator domainTranslator,
             TypeManager typeManager
     ) {
         this.lifeCycleManager = requireNonNull(lifeCycleManager, "lifeCycleManager is null");
@@ -59,12 +62,13 @@ public class ClpConnector implements Connector {
         this.splitManager = requireNonNull(splitManager, "splitManager is null");
         this.functionManager = requireNonNull(functionManager, "functionManager is null");
         this.functionResolution = requireNonNull(functionResolution, "functionResolution is null");
+        this.domainTranslator = requireNonNull(domainTranslator, "domainTranslator is null");
         this.typeManager = requireNonNull(typeManager, "typeManager is null");
     }
 
     @Override
     public ConnectorPlanOptimizerProvider getConnectorPlanOptimizerProvider() {
-        return new ClpPlanOptimizerProvider(functionManager, functionResolution);
+        return new ClpPlanOptimizerProvider(functionManager, functionResolution, domainTranslator);
     }
 
     @Override

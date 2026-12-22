@@ -15,44 +15,40 @@
  */
 
 #include "connector/search_lib/ClpPackageS3AuthProvider.h"
-#include "connector/search_lib/ClpS3Url.h"
+
 #include "velox/common/base/Exceptions.h"
 #include "velox/common/config/Config.h"
 
-namespace facebook::velox::connector::clp {
+#include "connector/search_lib/ClpS3Url.h"
 
-std::string ClpPackageS3AuthProvider::constructS3Url(
-    std::string_view splitPath) {
-  VELOX_CHECK(!splitPath.empty(), "splitPath cannot be empty");
-  return search_lib::constructS3Url(endPoint_, bucket_, splitPath);
+namespace facebook::velox::connector::clp {
+std::string ClpPackageS3AuthProvider::constructS3Url(std::string_view splitPath) {
+    VELOX_CHECK(!splitPath.empty(), "splitPath cannot be empty");
+    return search_lib::constructS3Url(endPoint_, bucket_, splitPath);
 }
 
 bool ClpPackageS3AuthProvider::exportAuthEnvironmentVariables() {
-  endPoint_ = config_->get<std::string>(kEndPoint, "");
-  VELOX_CHECK(!endPoint_.empty(), fmt::format("{} cannot be empty", kEndPoint));
-  endPoint_ = search_lib::normalizeS3EndPoint(endPoint_);
+    endPoint_ = config_->get<std::string>(kEndPoint, "");
+    VELOX_CHECK(!endPoint_.empty(), fmt::format("{} cannot be empty", kEndPoint));
+    endPoint_ = search_lib::normalizeS3EndPoint(endPoint_);
 
-  bucket_ = config_->get<std::string>(kBucket, "");
+    bucket_ = config_->get<std::string>(kBucket, "");
 
-  auto accessKeyId = config_->get<std::string>(kAccessKeyId, "");
-  auto secretAccessKey = config_->get<std::string>(kSecretAccessKey, "");
-  auto sessionToken = config_->get<std::string>(kSessionToken, "");
-  VELOX_CHECK(
-      !accessKeyId.empty(), fmt::format("{} cannot be empty", kAccessKeyId));
-  VELOX_CHECK(
-      !secretAccessKey.empty(),
-      fmt::format("{} cannot be empty", kSecretAccessKey));
+    auto accessKeyId = config_->get<std::string>(kAccessKeyId, "");
+    auto secretAccessKey = config_->get<std::string>(kSecretAccessKey, "");
+    auto sessionToken = config_->get<std::string>(kSessionToken, "");
+    VELOX_CHECK(!accessKeyId.empty(), fmt::format("{} cannot be empty", kAccessKeyId));
+    VELOX_CHECK(!secretAccessKey.empty(), fmt::format("{} cannot be empty", kSecretAccessKey));
 
-  setEnvironmentVariable(kEnvAwsAccessKeyId, accessKeyId);
-  setEnvironmentVariable(kEnvAwsSecretAccessKey, secretAccessKey);
+    setEnvironmentVariable(kEnvAwsAccessKeyId, accessKeyId);
+    setEnvironmentVariable(kEnvAwsSecretAccessKey, secretAccessKey);
 
-  if (!sessionToken.empty()) {
-    setEnvironmentVariable(kEnvAwsSessionToken, sessionToken);
-  } else {
-    unsetEnvironmentVariable(kEnvAwsSessionToken);
-  }
+    if (!sessionToken.empty()) {
+        setEnvironmentVariable(kEnvAwsSessionToken, sessionToken);
+    } else {
+        unsetEnvironmentVariable(kEnvAwsSessionToken);
+    }
 
-  return true;
+    return true;
 }
-
-} // namespace facebook::velox::connector::clp
+}  // namespace facebook::velox::connector::clp

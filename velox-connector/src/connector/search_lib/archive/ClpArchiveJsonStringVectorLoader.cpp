@@ -14,38 +14,39 @@
  * limitations under the License.
  */
 
+#include "connector/search_lib/archive/ClpArchiveJsonStringVectorLoader.h"
+
 #include <cstdint>
 
 #include "clp_s/ColumnReader.hpp"
-#include "connector/search_lib/archive/ClpArchiveJsonStringVectorLoader.h"
 #include "velox/vector/ComplexVector.h"
 
 namespace facebook::velox::connector::clp::search_lib {
-
 ClpArchiveJsonStringVectorLoader::ClpArchiveJsonStringVectorLoader(
-    clp_s::SchemaReader* schemaReader,
-    const std::shared_ptr<std::vector<uint64_t>>& filteredRowIndices)
-    : schemaReader_(schemaReader), filteredRowIndices_(filteredRowIndices) {
-  schemaReader_->initialize_serializer();
+        clp_s::SchemaReader* schemaReader,
+        std::shared_ptr<std::vector<uint64_t>> const& filteredRowIndices
+)
+        : schemaReader_(schemaReader),
+          filteredRowIndices_(filteredRowIndices) {
+    schemaReader_->initialize_serializer();
 }
 
 void ClpArchiveJsonStringVectorLoader::loadInternal(
-    RowSet rows,
-    ValueHook* hook,
-    vector_size_t resultSize,
-    VectorPtr* result) {
-  VELOX_CHECK_NOT_NULL(result, "result vector must not be null");
-  VELOX_CHECK_NULL(
-      hook, "ClpArchiveJsonStringVectorLoader doesn't support ValueHook");
+        RowSet rows,
+        ValueHook* hook,
+        vector_size_t resultSize,
+        VectorPtr* result
+) {
+    VELOX_CHECK_NOT_NULL(result, "result vector must not be null");
+    VELOX_CHECK_NULL(hook, "ClpArchiveJsonStringVectorLoader doesn't support ValueHook");
 
-  auto vector = *result;
-  auto* stringVector = vector->asFlatVector<StringView>();
-  for (vector_size_t const vectorIndex : rows) {
-    auto messageIndex = filteredRowIndices_->at(vectorIndex);
-    auto jsonString = schemaReader_->generate_json_string(messageIndex);
-    stringVector->set(vectorIndex, StringView(jsonString));
-    stringVector->setNull(vectorIndex, false);
-  }
+    auto vector = *result;
+    auto* stringVector = vector->asFlatVector<StringView>();
+    for (vector_size_t const vectorIndex : rows) {
+        auto messageIndex = filteredRowIndices_->at(vectorIndex);
+        auto jsonString = schemaReader_->generate_json_string(messageIndex);
+        stringVector->set(vectorIndex, StringView(jsonString));
+        stringVector->setNull(vectorIndex, false);
+    }
 }
-
-} // namespace facebook::velox::connector::clp::search_lib
+}  // namespace facebook::velox::connector::clp::search_lib
