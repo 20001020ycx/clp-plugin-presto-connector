@@ -37,14 +37,3 @@ fails to compile, since this project does not add Velox to the include path.
 
 Anything that touches `ClpDataSource`, splits, vectors, or cursors needs a running worker instead.
 Those are covered by `integration-tests/`.
-
-## AWS SDK tests
-
-Run `task velox-connector:test-with-installed-deps` after `task velox-connector:deps:install-all`.
-The tests under `src/connector/s3/tests` link the SDK and CLP but not Velox. CTest uses Python 3
-to run them with an isolated home directory, EC2 metadata disabled, and a loopback endpoint for
-container credentials. No AWS account or worker is required.
-
-The tests use the worker's target-CPU flags. Integration CI runs them when building the package
-for its worker. To include them in a local package build on a matching CPU, set
-`CLP_PLUGIN_RUN_TESTS=1`.
