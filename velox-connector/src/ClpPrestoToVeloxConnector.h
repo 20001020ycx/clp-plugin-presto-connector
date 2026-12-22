@@ -14,32 +14,33 @@
 #pragma once
 
 #include "presto_cpp/main/connectors/PrestoToVeloxConnector.h"
-#include "protocol/ClpConnectorProtocol.h"
 #include "presto_cpp/presto_protocol/core/ConnectorProtocol.h"
 
+#include "protocol/ClpConnectorProtocol.h"
+
 namespace facebook::presto {
-
 class ClpPrestoToVeloxConnector final : public PrestoToVeloxConnector {
- public:
-  explicit ClpPrestoToVeloxConnector(std::string connectorName)
-      : PrestoToVeloxConnector(std::move(connectorName)) {}
+public:
+    explicit ClpPrestoToVeloxConnector(std::string connectorName)
+            : PrestoToVeloxConnector(std::move(connectorName)) {}
 
-  std::unique_ptr<velox::connector::ConnectorSplit> toVeloxSplit(
-      const protocol::ConnectorId& catalogId,
-      const protocol::ConnectorSplit* connectorSplit,
-      const protocol::SplitContext* splitContext) const final;
+    std::unique_ptr<velox::connector::ConnectorSplit> toVeloxSplit(
+            protocol::ConnectorId const& catalogId,
+            protocol::ConnectorSplit const* connectorSplit,
+            protocol::SplitContext const* splitContext
+    ) const final;
 
-  std::unique_ptr<velox::connector::ColumnHandle> toVeloxColumnHandle(
-      const protocol::ColumnHandle* column,
-      const TypeParser& typeParser) const final;
+    std::unique_ptr<velox::connector::ColumnHandle> toVeloxColumnHandle(
+            protocol::ColumnHandle const* column,
+            TypeParser const& typeParser
+    ) const final;
 
-  std::unique_ptr<velox::connector::ConnectorTableHandle> toVeloxTableHandle(
-      const protocol::TableHandle& tableHandle,
-      const VeloxExprConverter& exprConverter,
-      const TypeParser& typeParser) const final;
+    std::unique_ptr<velox::connector::ConnectorTableHandle> toVeloxTableHandle(
+            protocol::TableHandle const& tableHandle,
+            VeloxExprConverter const& exprConverter,
+            TypeParser const& typeParser
+    ) const final;
 
-  std::unique_ptr<protocol::ConnectorProtocol> createConnectorProtocol()
-      const final;
+    std::unique_ptr<protocol::ConnectorProtocol> createConnectorProtocol() const final;
 };
-
-} // namespace facebook::presto
+}  // namespace facebook::presto

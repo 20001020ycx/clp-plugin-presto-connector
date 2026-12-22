@@ -16,53 +16,50 @@
 
 #pragma once
 
-#include <simdjson.h>
-
 #include "clp_s/ColumnReader.hpp"
 #include "clp_s/SchemaTree.hpp"
 #include "velox/type/Timestamp.h"
 #include "velox/vector/FlatVector.h"
 #include "velox/vector/LazyVector.h"
+#include <simdjson.h>
 
 namespace clp_s {
 class BaseColumnReader;
-} // namespace clp_s
+}  // namespace clp_s
 
 namespace facebook::velox::connector::clp::search_lib {
-
 enum class ColumnType;
 
 /// A custom Velox VectorLoader that populates Velox vectors using a CLP-based
 /// column reader over archives. It supports various column types including
 /// integers, floats, booleans, strings, and arrays of strings.
 class ClpArchiveVectorLoader : public VectorLoader {
- public:
-  ClpArchiveVectorLoader(
-      clp_s::BaseColumnReader* columnReader,
-      ColumnType nodeType,
-      const std::shared_ptr<std::vector<uint64_t>> filteredRowIndices);
+public:
+    ClpArchiveVectorLoader(
+            clp_s::BaseColumnReader* columnReader,
+            ColumnType nodeType,
+            std::shared_ptr<std::vector<uint64_t>> const filteredRowIndices
+    );
 
- private:
-  inline static thread_local std::unique_ptr<simdjson::ondemand::parser>
-      arrayParser_ = std::make_unique<simdjson::ondemand::parser>();
+private:
+    static inline thread_local std::unique_ptr<simdjson::ondemand::parser> arrayParser_
+            = std::make_unique<simdjson::ondemand::parser>();
 
-  clp_s::BaseColumnReader* columnReader_;
-  ColumnType nodeType_;
-  std::shared_ptr<std::vector<uint64_t>> filteredRowIndices_;
+    clp_s::BaseColumnReader* columnReader_;
+    ColumnType nodeType_;
+    std::shared_ptr<std::vector<uint64_t>> filteredRowIndices_;
 
-  void loadInternal(
-      RowSet rows,
-      ValueHook* hook,
-      vector_size_t resultSize,
-      VectorPtr* result) override;
+    void loadInternal(
+            RowSet rows,
+            ValueHook* hook,
+            vector_size_t resultSize,
+            VectorPtr* result
+    ) override;
 
-  template <typename T, typename VectorPtr>
-  void populateData(RowSet rows, VectorPtr vector);
+    template <typename T, typename VectorPtr>
+    void populateData(RowSet rows, VectorPtr vector);
 
-  template <clp_s::NodeType Type>
-  void populateTimestampData(
-      RowSet rows,
-      FlatVector<facebook::velox::Timestamp>* vector);
+    template <clp_s::NodeType Type>
+    void populateTimestampData(RowSet rows, FlatVector<facebook::velox::Timestamp>* vector);
 };
-
-} // namespace facebook::velox::connector::clp::search_lib
+}  // namespace facebook::velox::connector::clp::search_lib

@@ -21,30 +21,28 @@
 #include "connector/s3/Credentials.h"
 
 namespace facebook::velox::connector::clp::s3::detail {
-
 // The SDK caches successful credentials, but a failed refresh can cause every
 // waiting split to retry in turn. Share only the current call, including errors.
 class SharedLookup {
- public:
-  std::shared_future<Credentials> resolve(CredentialsProvider lookup) {
-    std::unique_lock lock{mutex_};
-    if (inFlight_.valid()) {
-      return inFlight_;
+public:
+    std::shared_future<Credentials> resolve(CredentialsProvider lookup) {
+        std::unique_lock lock{mutex_};
+        if (inFlight_.valid()) {
+            return inFlight_;
+        }
+
+        std::packaged_task<Credentials()> request{std::move(lookup)};
+        auto result = request.get_future().share();
+        inFlight_ = result;
+        lock.unlock();
+        request();
+        lock.lock();
+        inFlight_ = {};
+        return result;
     }
 
-    std::packaged_task<Credentials()> request{std::move(lookup)};
-    auto result = request.get_future().share();
-    inFlight_ = result;
-    lock.unlock();
-    request();
-    lock.lock();
-    inFlight_ = {};
-    return result;
-  }
-
- private:
-  std::mutex mutex_;
-  std::shared_future<Credentials> inFlight_;
+private:
+    std::mutex mutex_;
+    std::shared_future<Credentials> inFlight_;
 };
-
-} // namespace facebook::velox::connector::clp::s3::detail
+}  // namespace facebook::velox::connector::clp::s3::detail

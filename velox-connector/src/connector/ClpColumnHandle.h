@@ -19,39 +19,30 @@
 #include "velox/connectors/Connector.h"
 
 namespace facebook::velox::connector::clp {
-
 class ClpColumnHandle : public ColumnHandle {
- public:
-  ClpColumnHandle(
-      const std::string& columnName,
-      const std::string& originalColumnName,
-      const TypePtr& columnType)
-      : columnName_(columnName),
-        originalColumnName_(originalColumnName),
-        columnType_(columnType) {}
+public:
+    ClpColumnHandle(
+            std::string const& columnName,
+            std::string const& originalColumnName,
+            TypePtr const& columnType
+    )
+            : columnName_(columnName),
+              originalColumnName_(originalColumnName),
+              columnType_(columnType) {}
 
-  const std::string& name() const override {
-    return columnName_;
-  }
+    std::string const& name() const override { return columnName_; }
 
-  const std::string& columnName() const {
-    return columnName_;
-  }
+    std::string const& columnName() const { return columnName_; }
 
-  const std::string& originalColumnName() const {
-    return originalColumnName_;
-  }
+    std::string const& originalColumnName() const { return originalColumnName_; }
 
-  const TypePtr& columnType() const {
-    return columnType_;
-  }
+    TypePtr const& columnType() const { return columnType_; }
 
-  inline static const std::string jsonStringColumnName_ = "__json_string";
+    static inline std::string const jsonStringColumnName_ = "__json_string";
 
- private:
-  const std::string columnName_;
-  const std::string originalColumnName_;
-  const TypePtr columnType_;
+private:
+    std::string const columnName_;
+    std::string const originalColumnName_;
+    TypePtr const columnType_;
 };
-
-} // namespace facebook::velox::connector::clp
+}  // namespace facebook::velox::connector::clp
