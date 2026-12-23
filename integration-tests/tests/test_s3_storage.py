@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     ],
 )
 def test_matches_the_filesystem_catalog(client: PrestoClient, table: str) -> None:
-    """Both authentication modes must return the same rows as the filesystem catalog."""
+    """Both S3 catalogs must return the same rows for objects they can both read."""
 
     def rows(catalog: str) -> list[str]:
         return sorted(str(row) for row in client.run(f"SELECT * FROM {catalog}.default.{table}"))
@@ -27,7 +27,7 @@ def test_matches_the_filesystem_catalog(client: PrestoClient, table: str) -> Non
     expected = rows("clp")
     assert expected
     assert rows("clp_s3") == expected
-    assert rows("clp_s3_default") == expected
+    assert rows("clp_s3_restricted") == expected
 
 
 @pytest.mark.parametrize(
@@ -40,9 +40,9 @@ def test_matches_the_filesystem_catalog(client: PrestoClient, table: str) -> Non
 def test_denied_split_fails_only_the_restricted_catalog(client: PrestoClient, table: str) -> None:
     """A denied object must not turn into an empty split or borrow the other catalog's keys."""
     with pytest.raises(PrestoQueryError, match="Failed to open S3") as error:
-        client.run(f"SELECT COUNT(*) FROM clp_s3_default.default.{table}")
+        client.run(f"SELECT COUNT(*) FROM clp_s3_restricted.default.{table}")
     assert "X-Amz-" not in str(error.value)
-    assert "sdk-reader" not in str(error.value)
+    assert "restricted-reader" not in str(error.value)
     assert client.scalar(f"SELECT COUNT(*) FROM clp_s3.default.{table}") == client.scalar(
         f"SELECT COUNT(*) FROM clp.default.{table}"
     )

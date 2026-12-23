@@ -42,6 +42,10 @@ public final class ClpMockMetadataDatabase implements AutoCloseable {
                 "CREATE TABLE test_column_metadata (dataset_id SMALLINT, name VARBINARY(2048),"
                         + " type TINYINT, PRIMARY KEY (dataset_id, name, type))"
         );
+        execute(
+                "CREATE TABLE test_archives (id BIGINT AUTO_INCREMENT PRIMARY KEY, dataset_id SMALLINT,"
+                        + " uuid BINARY(16) NOT NULL, begin_timestamp_millisecs BIGINT, end_timestamp_millisecs BIGINT)"
+        );
     }
 
     public ClpConfig getConfig() {
