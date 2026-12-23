@@ -22,21 +22,36 @@ class PrestoClient:
         self._port = port
         self._user = user
 
-    def run(self, sql: str) -> list[list[Any]]:
+    def run(
+        self, sql: str, session_properties: dict[str, str] | None = None
+    ) -> list[list[Any]]:
         """Runs `sql` and returns its rows, in whatever order the workers produce them."""
-        with self._connect() as connection:
-            cursor = connection.cursor()
-            cursor.execute(sql)
-            return [list(row) for row in cursor.fetchall()]
+        rows, _ = self._run_statement(sql, session_properties)
+        return rows
 
-    def run_with_query_info(self, sql: str) -> tuple[list[list[Any]], dict[str, Any]]:
+    def run_with_query_info(
+        self, sql: str, session_properties: dict[str, str] | None = None
+    ) -> tuple[list[list[Any]], dict[str, Any]]:
         """Runs `sql` and returns its rows along with the query's final query info."""
-        with self._connect() as connection:
+        rows, query_id = self._run_statement(sql, session_properties)
+        return rows, self.query_info(query_id)
+
+    def run_with_metrics(
+        self, sql: str, session_properties: dict[str, str] | None = None
+    ) -> tuple[list[list[Any]], dict[str, int]]:
+        """Runs a statement and returns its rows and summed operator runtime metrics."""
+        rows, query_id = self._run_statement(sql, session_properties)
+        info = self.query_info(query_id)
+        stats = info["queryStats"]["runtimeStats"]
+        return rows, {name: int(metric["sum"]) for name, metric in stats.items()}
+
+    def _run_statement(
+        self, sql: str, session_properties: dict[str, str] | None
+    ) -> tuple[list[list[Any]], str]:
+        with self._connect(session_properties) as connection:
             cursor = connection.cursor()
             cursor.execute(sql)
-            rows = [list(row) for row in cursor.fetchall()]
-            query_id = cursor.stats["queryId"]
-        return rows, self.query_info(query_id)
+            return [list(row) for row in cursor.fetchall()], str(cursor.stats["queryId"])
 
     def query_info(self, query_id: str) -> dict[str, Any]:
         """
@@ -87,11 +102,14 @@ class PrestoClient:
         except (requests.RequestException, ValueError):
             return False
 
-    def _connect(self) -> prestodb.dbapi.Connection:
+    def _connect(
+        self, session_properties: dict[str, str] | None = None
+    ) -> prestodb.dbapi.Connection:
         return prestodb.dbapi.Connection(
             host=self._host,
             port=self._port,
             user=self._user,
             catalog="clp",
             schema="default",
+            session_properties=session_properties,
         )
