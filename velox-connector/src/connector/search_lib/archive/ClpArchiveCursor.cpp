@@ -16,6 +16,8 @@
 
 #include <glog/logging.h>
 
+#include <limits>
+
 #include "clp_s/ArchiveReader.hpp"
 #include "clp_s/SingleFileArchiveDefs.hpp"
 #include "clp_s/search/EvaluateTimestampIndex.hpp"
@@ -112,6 +114,76 @@ uint64_t ClpArchiveCursor::fetchNext(uint64_t numRows) {
   }
 
   return 0;
+}
+
+std::optional<ArchiveTimeRange> ClpArchiveCursor::cacheTimeRange() const {
+  if (!currentSplitLoaded_ || archiveReader_->has_deprecated_timestamp_format()) {
+    return std::nullopt;
+  }
+  auto const dict = archiveReader_->get_timestamp_dictionary();
+  auto const& auth = dict->get_authoritative_timestamp_tokenized_column();
+  if (!auth || !auth->second.empty() || auth->first.empty()) {
+    return std::nullopt;
+  }
+  auto const& authIds = dict->get_authoritative_timestamp_column_ids();
+  TimestampEntry const* entry = nullptr;
+  for (auto it = dict->tokenized_column_to_range_begin();
+       it != dict->tokenized_column_to_range_end();
+       ++it) {
+    if (nullptr != it->second && it->second->get_column_ids() == authIds) {
+      entry = it->second;
+      break;
+    }
+  }
+  if (nullptr == entry) {
+    return std::nullopt;
+  }
+  // A mixed-type field can also match KQL through a numeric or array node
+  // whose values lie outside the dictionary. Certify the entire field path.
+  auto const tree = archiveReader_->get_schema_tree();
+  // Unqualified KQL resolves against every non-metadata root in the namespace.
+  for (auto const& [root, id] : tree->get_subtrees()) {
+    if (root.first == auth->second && root.second != NodeType::Metadata &&
+        root.second != NodeType::Object) {
+      return std::nullopt;
+    }
+  }
+  auto node = tree->get_object_subtree_node_id_for_namespace(auth->second);
+  if (node < 0) {
+    return std::nullopt;
+  }
+  for (auto const& token : auth->first) {
+    int32_t child = -1;
+    for (auto id : tree->get_node(node).get_children_ids()) {
+      auto const& candidate = tree->get_node(id);
+      // KQL can descend through unnamed nodes without consuming a path token.
+      if (candidate.get_key_name().empty()) {
+        return std::nullopt;
+      }
+      if (candidate.get_key_name() == token) {
+        if (child >= 0) {
+          return std::nullopt;
+        }
+        child = id;
+      }
+    }
+    if (child < 0 || tree->get_node(node).get_type() != NodeType::Object) {
+      return std::nullopt;
+    }
+    node = child;
+  }
+  auto const& range = *entry;
+  if (tree->get_node(node).get_type() != NodeType::Timestamp ||
+      !range.get_column_ids().contains(node) ||
+      range.get_timestamp_encoding() != TimestampEntry::Epoch) {
+    return std::nullopt;
+  }
+  auto first = range.get_begin_timestamp();
+  auto last = range.get_end_timestamp();
+  if (first > last || last == std::numeric_limits<int64_t>::max()) {
+    return std::nullopt;
+  }
+  return ArchiveTimeRange{range.get_key_name(), first, last + 1};
 }
 
 size_t ClpArchiveCursor::getNumFilteredRows() const {

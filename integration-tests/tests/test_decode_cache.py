@@ -155,3 +155,83 @@ def test_evicts_a_batch_at_the_entry_limit(client: PrestoClient) -> None:
     assert cache_metric(metrics, "misses") == 1
     _, metrics = client.run_with_metrics(sql(602))
     assert cache_metric(metrics, "hits") == 1
+
+
+@pytest.mark.archive
+def test_empty_archive_covers_new_projection_and_narrower_filter(client: PrestoClient) -> None:
+    """A complete zero-page scan covers another projection of equal or narrower KQL."""
+    source = " FROM clp.default.http_logs WHERE "
+    absent = "method = 'no-such-method'"
+    assert (
+        client.run("SELECT requestId" + source + absent, {"clp.decode_cache_clear": "true"}) == []
+    )
+    for predicate in (absent, absent + " AND path LIKE '%api%'"):
+        sql = "SELECT userId, path" + source + predicate
+        rows, metrics = client.run_with_metrics(sql)
+        assert rows == client.run(sql, {"clp.decode_cache_enabled": "false"}) == []
+        assert cache_metric(metrics, "hits") == cache_metric(metrics, "emptyCoveringHits") == 1
+    for predicate in ("method = 'GET'", "(" + absent + " OR method = 'POST')"):
+        sql = "SELECT userId, path" + source + predicate + " ORDER BY 1, 2"
+        expected = client.run(sql, {"clp.decode_cache_enabled": "false"})
+        assert expected
+        rows, metrics = client.run_with_metrics(sql)
+        assert rows == expected
+        assert cache_metric(metrics, "hits") == 0
+
+
+@pytest.mark.archive
+def test_sql_residual_does_not_prove_empty_archive(client: PrestoClient) -> None:
+    """The cache contains rows seen by the reader before the residual SQL filter."""
+    source = " FROM clp.default.http_logs WHERE method = 'GET'"
+    assert (
+        client.run(
+            "SELECT requestId" + source + " AND length(requestId) > 10000",
+            {"clp.decode_cache_clear": "true"},
+        )
+        == []
+    )
+    sql = "SELECT path" + source + " ORDER BY 1"
+    rows, metrics = client.run_with_metrics(sql)
+    assert rows == client.run(sql, {"clp.decode_cache_enabled": "false"})
+    assert rows
+    assert cache_metric(metrics, "hits") == 0
+
+
+@pytest.mark.archive
+def test_archive_bounds_cover_only_equivalent_time_windows(client: PrestoClient) -> None:
+    """Reuse nonempty pages for an equivalent pan and rescan at a real event boundary."""
+
+    def window(start: str, end: str) -> str:
+        return (
+            "SELECT id FROM clp.default.cache_time_range "
+            f"WHERE ts >= TIMESTAMP '2025-04-30 {start}' AND ts < TIMESTAMP '2025-04-30 {end}' "
+            "ORDER BY id"
+        )
+
+    broad = window("08:40:00", "08:50:00")
+    assert client.run(broad, {"clp.decode_cache_clear": "true"}) == [
+        ["first"],
+        ["last"],
+        ["middle"],
+    ]
+    for sql, ids, hits in [
+        (window("08:44:00", "08:46:00"), ["first", "last", "middle"], 1),
+        (window("08:45:01", "08:45:02"), ["middle"], 0),
+    ]:
+        rows, metrics = client.run_with_metrics(sql)
+        assert rows == client.run(sql, {"clp.decode_cache_enabled": "false"}) == [[i] for i in ids]
+        assert cache_metric(metrics, "coveringHits") == hits
+        assert cache_metric(metrics, "emptyCoveringHits") == 0
+
+
+@pytest.mark.archive
+def test_legacy_archive_uses_exact_time_windows(client: PrestoClient) -> None:
+    """Older archive bounds have no guaranteed millisecond unit."""
+    query = "SELECT requestId FROM clp.default.http_logs WHERE timestamp < TIMESTAMP "
+    prime = query + "'2025-05-02 00:00:00' ORDER BY 1"
+    expected = client.run(prime, {"clp.decode_cache_clear": "true"})
+    assert expected
+    pan = query + "'2025-05-01 00:00:00' ORDER BY 1"
+    rows, metrics = client.run_with_metrics(pan)
+    assert rows == client.run(pan, {"clp.decode_cache_enabled": "false"}) == expected
+    assert cache_metric(metrics, "hits") == 0

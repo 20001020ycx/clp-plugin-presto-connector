@@ -130,6 +130,21 @@ archives bypass the cache because their members can change independently. Enable
 only for immutable objects, whose resolved endpoint, bucket and path identify the split.
 Workers discard incomplete or oversized captures and decode missing or damaged entries again.
 
+Archive scans can also reuse entries across queries. When a completed scan has zero data
+pages, a follow-up can request different columns and skip the archive if it uses the same
+KQL or a provably narrower filter. The worker recognizes conjunctions of string-match
+alternatives and half-open millisecond timestamp bounds. For example, if no event in an
+archive matched a message filter, adding a host filter and selecting the host still returns
+zero rows. A SQL filter applied after the scan cannot establish that the archive was empty.
+
+For nonempty pages, the projection must match and the time windows must select the same
+rows on that archive. The worker clips the cache comparison to the authoritative timestamp
+range recorded in the archive. It uses this range only for a single unambiguous native
+timestamp field with millisecond bounds in archive format 0.5 or later. The original KQL
+runs on a miss. Each worker remembers up to four published scan keys for each of 512
+archive identities. Before replay it verifies the disk entry, including its full key and
+checksum.
+
 Configure the cache in the **worker** catalog file. Workers running as the same OS account can
 share a cache root on a filesystem supporting advisory locks and atomic rename. Each catalog
 uses a private subdirectory named from its connector ID. Entries, capacity, eviction, and clear
@@ -162,7 +177,9 @@ set the three management properties. Session bypass is available independently.
 
 For example, `SET SESSION clp.decode_cache_enabled = false` bypasses the cache for the
 `clp` catalog until reset. Per-scan counters appear in query runtime statistics under
-`clp.decodeCache.hits`, `misses`, `inserts` and `abortedCaptures`.
+`clp.decodeCache.hits`, `misses`, `inserts` and `abortedCaptures`. Within `hits`,
+`clp.decodeCache.coveringHits` counts replays from a different key and
+`clp.decodeCache.emptyCoveringHits` counts the zero-page subset.
 
 [presto-native-dependency]: https://hub.docker.com/r/prestodb/presto-native-dependency
 [Task]: https://taskfile.dev

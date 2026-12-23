@@ -20,12 +20,18 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <semaphore>
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
+#include <folly/container/EvictingCacheMap.h>
+
+#include "connector/ClpCachePredicate.h"
 #include "connector/ClpConfig.h"
+#include "connector/ClpDecodeCacheKey.h"
 #include "velox/vector/ComplexVector.h"
 #include "velox/vector/VectorStream.h"
 
@@ -37,6 +43,14 @@ class CachedSplit {
  public:
   CachedSplit(std::string data, size_t pagesOffset);
 
+  // Whether the original verified entry contains zero pages.
+  bool empty() const {
+    return empty_;
+  }
+  bool covering() const {
+    return covering_;
+  }
+
   RowVectorPtr next(
       memory::MemoryPool* pool,
       const RowTypePtr& outputType,
@@ -44,7 +58,10 @@ class CachedSplit {
 
  private:
   // The input stream borrows these bytes and must be destroyed first.
+  friend class ClpDecodeCache;
   std::string data_;
+  const bool empty_;
+  bool covering_{false};
   BufferInputStream input_;
   RowVectorPtr page_;
   vector_size_t pageOffset_{0};
@@ -57,6 +74,9 @@ class ClpDecodeCache;
 class CachedSplitBuilder {
  public:
   ~CachedSplitBuilder();
+  bool empty() const {
+    return !serializer_;
+  }
   bool append(const RowVectorPtr& batch);
   bool publish();
 
@@ -89,7 +109,13 @@ class ClpDecodeCache {
 
   ClpDecodeCache(const std::string& catalog, Options options);
 
-  std::unique_ptr<CachedSplit> find(const std::string& key);
+  std::unique_ptr<CachedSplit> find(
+      const std::string& key,
+      const DecodeCacheKeyInput* archive);
+  void rememberArchive(
+      const DecodeCacheKeyInput& input,
+      bool empty,
+      std::optional<ArchiveTimeRange> range);
   std::unique_ptr<CachedSplitBuilder> startCapture(std::string key);
 
   /// Apply the requested operations once for the worker's query context.
@@ -107,6 +133,19 @@ class ClpDecodeCache {
   uint64_t capacity() const;
   std::string entryPath(const std::string& key) const;
   std::unique_ptr<CachedSplit> loadFromDisk(const std::string& key) const;
+
+  struct ArchiveEntry {
+    std::string query;
+    std::string projection;
+    bool empty;
+  };
+  struct ArchiveHints {
+    std::optional<ArchiveTimeRange> range;
+    std::vector<ArchiveEntry> entries;
+  };
+  std::unique_ptr<CachedSplit> findCovering(const DecodeCacheKeyInput& input);
+  std::mutex hintsMutex_;
+  folly::EvictingCacheMap<std::string, ArchiveHints> archiveHints_{512};
 
   const Options options_;
   const std::string root_;

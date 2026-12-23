@@ -41,13 +41,18 @@ void appendDecodeCacheKeyValue(std::string& key, std::string_view value) {
   key += kSeparator;
 }
 
-std::string buildDecodeCacheKey(const DecodeCacheKeyInput& input) {
+std::string buildDecodeCacheScope(const DecodeCacheKeyInput& input) {
   std::string key;
   appendDecodeCacheKeyValue(key, kKeyVersion);
   appendDecodeCacheKeyValue(key, input.catalog);
   appendDecodeCacheKeyValue(key, input.splitKind);
   appendDecodeCacheKeyValue(key, input.path);
   appendDecodeCacheKeyValue(key, input.fileIdentity);
+  return key;
+}
+
+std::string buildDecodeCacheKey(const DecodeCacheKeyInput& input) {
+  auto key = buildDecodeCacheScope(input);
   appendDecodeCacheKeyValue(key, input.query);
   appendDecodeCacheKeyValue(key, input.projection);
   return key;

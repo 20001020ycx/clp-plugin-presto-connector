@@ -254,6 +254,7 @@ std::optional<size_t> pagesOffset(std::string_view data, std::string_view key) {
 
 CachedSplit::CachedSplit(std::string data, size_t pagesOffset)
     : data_(std::move(data)),
+      empty_(pagesOffset == data_.size() - sizeof(uint32_t)),
       input_({ByteRange{
           reinterpret_cast<uint8_t*>(data_.data() + pagesOffset),
           static_cast<int64_t>(data_.size() - pagesOffset - sizeof(uint32_t)),
@@ -419,11 +420,116 @@ std::unique_ptr<CachedSplit> ClpDecodeCache::loadFromDisk(
   return std::make_unique<CachedSplit>(std::move(data), *offset);
 }
 
-std::unique_ptr<CachedSplit> ClpDecodeCache::find(const std::string& key) {
+void ClpDecodeCache::rememberArchive(
+    const DecodeCacheKeyInput& input,
+    bool empty,
+    std::optional<ArchiveTimeRange> range) {
+  if ((!empty && !range) ||
+      input.query.size() + input.projection.size() > 8192) {
+    return;
+  }
+  auto scope = buildDecodeCacheScope(input);
+  if (scope.size() > 8192) {
+    return;
+  }
+  std::lock_guard lock(hintsMutex_);
+  auto it = archiveHints_.find(scope);
+  if (it == archiveHints_.end()) {
+    archiveHints_.set(
+        scope,
+        ArchiveHints{
+            std::move(range), {{input.query, input.projection, empty}}});
+    return;
+  }
+  auto& hints = it->second;
+  if (range) {
+    hints.range = std::move(range);
+  }
+  for (auto& candidate : hints.entries) {
+    if (candidate.query == input.query &&
+        candidate.projection == input.projection) {
+      candidate.empty = empty;
+      return;
+    }
+  }
+  if (hints.entries.size() == 4) {
+    hints.entries.erase(hints.entries.begin());
+  }
+  hints.entries.push_back({input.query, input.projection, empty});
+}
+
+std::unique_ptr<CachedSplit> ClpDecodeCache::findCovering(
+    const DecodeCacheKeyInput& input) {
+  if (input.query.size() + input.projection.size() > 8192) {
+    return nullptr;
+  }
+  const auto scope = buildDecodeCacheScope(input);
+  ArchiveHints hints;
+  {
+    std::lock_guard lock(hintsMutex_);
+    auto it = archiveHints_.find(scope);
+    if (it == archiveHints_.end()) {
+      return nullptr;
+    }
+    hints = it->second;
+  }
+  const auto normalize = [&](std::string query) {
+    if (hints.range) {
+      ClpCachePredicate::normalizeTimeWindow(
+          query,
+          hints.range->path,
+          hints.range->minMillis,
+          hints.range->endMillis);
+    }
+    return query;
+  };
+  const auto query = normalize(input.query);
+  const auto requested = ClpCachePredicate::parse(query);
+  for (const auto& old : hints.entries) {
+    if (!old.empty && old.projection != input.projection) {
+      continue;
+    }
+    const auto previous = normalize(old.query);
+    const bool equivalent = previous == query;
+    if (!equivalent) {
+      if (!old.empty || !requested) {
+        continue;
+      }
+      const auto broader = ClpCachePredicate::parse(previous);
+      if (!broader || !requested->implies(*broader)) {
+        continue;
+      }
+    }
+    auto key = scope;
+    appendDecodeCacheKeyValue(key, old.query);
+    appendDecodeCacheKeyValue(key, old.projection);
+    auto split = loadFromDisk(key);
+    // Hints can outlive a file. Only the verified current payload can prove
+    // zero matches. Nonempty pages require identical rows and output layout.
+    if (split &&
+        (split->empty() ||
+         (equivalent && old.projection == input.projection))) {
+      split->covering_ = true;
+      return split;
+    }
+  }
+  return nullptr;
+}
+
+std::unique_ptr<CachedSplit> ClpDecodeCache::find(
+    const std::string& key,
+    const DecodeCacheKeyInput* archive) {
   std::unique_ptr<CachedSplit> split;
   try {
     ensureDirectory();
     split = loadFromDisk(key);
+    if (archive) {
+      if (!split) {
+        split = findCovering(*archive);
+      } else if (split->empty()) {
+        rememberArchive(*archive, true, std::nullopt);
+      }
+    }
   } catch (const std::system_error&) {
     // An unavailable cache does not prevent scanning the source.
   }
@@ -503,6 +609,10 @@ void ClpDecodeCache::manage(
     auto lock = lockDirectory(directory_);
     const uint64_t budget = bytes ? bytes : capacity();
     DirectoryScan scan(directory_);
+    if (clear) {
+      std::lock_guard hintsLock(hintsMutex_);
+      archiveHints_.clear();
+    }
     if (clear || bytes) {
       invalidateUsage(lock.fd());
       const auto removed =

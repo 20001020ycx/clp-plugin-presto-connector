@@ -139,6 +139,9 @@ ClpDataSource::getRuntimeStats() {
     // an active capture at that point is about to be aborted.
     const uint64_t aborted = cacheAborts_ + static_cast<bool>(cacheBuilder_);
     result.emplace("clp.decodeCache.hits", RuntimeMetric(cacheHits_));
+    result.emplace("clp.decodeCache.coveringHits", RuntimeMetric(coveringHits_));
+    result.emplace(
+        "clp.decodeCache.emptyCoveringHits", RuntimeMetric(emptyCoveringHits_));
     result.emplace("clp.decodeCache.misses", RuntimeMetric(cacheMisses_));
     result.emplace("clp.decodeCache.inserts", RuntimeMetric(cacheInserts_));
     result.emplace("clp.decodeCache.abortedCaptures", RuntimeMetric(aborted));
@@ -232,6 +235,7 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
   cursor_.reset();
   cachedSplit_.reset();
   pendingCacheKey_.clear();
+  archiveCacheInput_.reset();
 
   std::string splitPath = clpSplit->path_;
   clp_s::InputSource inputSource;
@@ -254,17 +258,23 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
     const bool local = storageType_ == ClpConfig::StorageType::kFs;
     auto identity = local ? decodeCacheFileIdentity(splitPath) : std::string{};
     if (!local || !identity.empty()) {
-      pendingCacheKey_ = buildDecodeCacheKey(
-          {.catalog = clpSplit->connectorId,
-           .splitKind = std::to_string(static_cast<int>(clpSplit->type_)),
-           .path = splitPath,
-           .fileIdentity = std::move(identity),
-           .query = query,
-           .projection = cacheProjection()});
-      cachedSplit_ = decodeCache_->find(pendingCacheKey_);
+      DecodeCacheKeyInput input{
+          .catalog = clpSplit->connectorId,
+          .splitKind = std::to_string(static_cast<int>(clpSplit->type_)),
+          .path = splitPath,
+          .fileIdentity = std::move(identity),
+          .query = query,
+          .projection = cacheProjection()};
+      pendingCacheKey_ = buildDecodeCacheKey(input);
+      archiveCacheInput_ = std::move(input);
+      cachedSplit_ = decodeCache_->find(
+          pendingCacheKey_,
+          &*archiveCacheInput_);
       if (cachedSplit_) {
         pendingCacheKey_.clear();
         ++cacheHits_;
+        coveringHits_ += cachedSplit_->covering();
+        emptyCoveringHits_ += cachedSplit_->covering() && cachedSplit_->empty();
         return;
       }
       ++cacheMisses_;
@@ -311,7 +321,20 @@ std::optional<RowVectorPtr> ClpDataSource::next(
       if (rowsFiltered == 0) {
         if (cacheBuilder_) {
           if (cursor_->finishedSplit()) {
-            cacheInserts_ += cacheBuilder_->publish();
+            if (cacheBuilder_->publish()) {
+              ++cacheInserts_;
+              if (archiveCacheInput_) {
+                auto const& archive =
+                    static_cast<search_lib::ClpArchiveCursor const&>(*cursor_);
+                auto const range =
+                    archiveCacheInput_->query.find("timestamp(") ==
+                            std::string::npos
+                    ? std::nullopt
+                    : archive.cacheTimeRange();
+                decodeCache_->rememberArchive(
+                    *archiveCacheInput_, cacheBuilder_->empty(), range);
+              }
+            }
           } else {
             ++cacheAborts_;
           }

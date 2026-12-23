@@ -41,6 +41,9 @@ struct DecodeCacheKeyInput {
 /// callers can build a projection signature with the same encoding.
 void appendDecodeCacheKeyValue(std::string& key, std::string_view value);
 
+/// The catalog and immutable split identity used to scope cross-query hints.
+std::string buildDecodeCacheScope(const DecodeCacheKeyInput& input);
+
 /// Builds an unambiguous key. Every variable-length field is length-prefixed,
 /// so distinct inputs never share a key.
 std::string buildDecodeCacheKey(const DecodeCacheKeyInput& input);
