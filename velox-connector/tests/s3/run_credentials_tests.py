@@ -10,9 +10,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
 class CredentialsHandler(BaseHTTPRequestHandler):
+    """Serve synthetic credentials and count the SDK's requests to the refresh endpoint."""
+
     requests = 0
 
-    def do_GET(self):
+    def do_GET(self) -> None:
+        """Return an expired session on the first refresh request and a valid one thereafter."""
         lifetime = 3600
         if self.path == "/credentials":
             CredentialsHandler.requests += 1
@@ -36,11 +39,13 @@ class CredentialsHandler(BaseHTTPRequestHandler):
         self.wfile.write(response)
 
 
-def run_test(name, env):
+def run_test(name: str, env: "dict[str, str]") -> None:
+    """Run one case in a fresh process so the SDK only sees that case's environment."""
     subprocess.run([sys.argv[1], f"--gtest_filter=CredentialsTest.{name}"], env=env, check=True)
 
 
-def main():
+def main() -> None:
+    """Run the credential tests without using the worker's AWS profiles or metadata service."""
     with tempfile.TemporaryDirectory() as home:
         env = {
             "CLP_TEST_ISOLATED_AWS": "1",
@@ -67,10 +72,10 @@ def main():
                 run_test("refresh", env)
             finally:
                 server.shutdown()
-        if CredentialsHandler.requests != 2:
-            raise RuntimeError(
-                f"Expected two credential fetches, got {CredentialsHandler.requests}"
-            )
+        expected_fetches = 2  # The initial expired session and one refresh.
+        if CredentialsHandler.requests != expected_fetches:
+            msg = f"Expected {expected_fetches} fetches, got {CredentialsHandler.requests}"
+            raise RuntimeError(msg)
 
 
 if __name__ == "__main__":
