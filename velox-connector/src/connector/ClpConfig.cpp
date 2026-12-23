@@ -16,60 +16,55 @@
 
 #include "connector/ClpConfig.h"
 
+#include <optional>
+#include <utility>
+
 #include "velox/common/base/Exceptions.h"
 #include "velox/common/config/Config.h"
 #include <boost/algorithm/string.hpp>
 
-#include "connector/search_lib/ClpPackageS3AuthProvider.h"
+#include "connector/s3/ReaderFactory.h"
 
 namespace facebook::velox::connector::clp {
 namespace {
-ClpConfig::S3AuthProvider stringToS3AuthProvider(std::string const& strValue) {
-    auto upperValue = boost::algorithm::to_upper_copy(strValue);
-    VELOX_CHECK(!upperValue.empty());
-    if (upperValue == "CLP_PACKAGE") {
-        return ClpConfig::S3AuthProvider::kClpPackage;
-    }
-    VELOX_UNSUPPORTED("Unsupported s3 auth provider type: {}.", strValue);
-}
+constexpr auto kEndPoint = "clp.s3-end-point";
+constexpr auto kBucket = "clp.s3-bucket";
+constexpr auto kAccessKeyId = "clp.s3-access-key-id";
+constexpr auto kSecretAccessKey = "clp.s3-secret-access-key";
+constexpr auto kSessionToken = "clp.s3-session-token";
 
-ClpConfig::StorageType stringToStorageType(std::string const& strValue) {
-    auto upperValue = boost::algorithm::to_upper_copy(strValue);
-    if (upperValue == "FS") {
-        return ClpConfig::StorageType::kFs;
-    }
-    if (upperValue == "S3") {
-        return ClpConfig::StorageType::kS3;
-    }
-    VELOX_UNSUPPORTED("Unsupported storage type: {}.", strValue);
+s3::CredentialsProvider makeCredentialsProvider(config::ConfigBase const& config) {
+    auto const provider = boost::algorithm::to_upper_copy(
+            config.get<std::string>(ClpConfig::kAuthProvider, "")
+    );
+    VELOX_USER_CHECK(provider == "CLP_PACKAGE", "clp.s3-auth-provider must be clp_package.");
+    s3::Credentials credentials{
+            .accessKeyId = config.get<std::string>(kAccessKeyId, ""),
+            .secretAccessKey = config.get<std::string>(kSecretAccessKey, ""),
+            .sessionToken = config.get<std::string>(kSessionToken, ""),
+            .expiration = std::nullopt
+    };
+    VELOX_USER_CHECK(!credentials.accessKeyId.empty(), "{} cannot be empty", kAccessKeyId);
+    VELOX_USER_CHECK(!credentials.secretAccessKey.empty(), "{} cannot be empty", kSecretAccessKey);
+    return [credentials = std::move(credentials)] { return credentials; };
 }
 }  // namespace
 
-ClpConfig::ClpConfig(std::shared_ptr<config::ConfigBase const> config) {
-    VELOX_CHECK_NOT_NULL(config, "Config is null for CLP initialization");
-    config_ = std::move(config);
-
-    storageType_ = stringToStorageType(config_->get<std::string>(kStorageType, "FS"));
-
-    if (StorageType::kS3 == storageType_) {
-        // Set up S3 environment variables needed by CLP using configured auth
-        // provider
-        switch (stringToS3AuthProvider(config_->get<std::string>(kAuthProvider, ""))) {
-            case S3AuthProvider::kClpPackage:
-                s3AuthProvider_ = std::make_shared<ClpPackageS3AuthProvider>(config_);
-                break;
-            default:
-                VELOX_FAIL();
-        }
-        VELOX_CHECK(s3AuthProvider_->exportAuthEnvironmentVariables());
+ClpConfig::ClpConfig(std::shared_ptr<config::ConfigBase const> config)
+        : config_(std::move(config)) {
+    VELOX_CHECK_NOT_NULL(config_, "Config is null for CLP initialization");
+    auto const storage
+            = boost::algorithm::to_upper_copy(config_->get<std::string>(kStorageType, "FS"));
+    if (storage == "FS") {
+        return;
     }
-}
-
-std::shared_ptr<ClpS3AuthProviderBase> ClpConfig::s3AuthProvider() const {
-    return s3AuthProvider_;
-}
-
-ClpConfig::StorageType ClpConfig::storageType() const {
-    return storageType_;
+    VELOX_USER_CHECK(storage == "S3", "Unsupported storage type: {}.", storage);
+    auto endPoint = config_->get<std::string>(kEndPoint, "");
+    VELOX_USER_CHECK(!endPoint.empty(), "{} cannot be empty", kEndPoint);
+    s3ReaderFactory_ = std::make_shared<s3::ReaderFactory const>(s3::ReaderFactory{
+            .endPoint = std::move(endPoint),
+            .bucket = config_->get<std::string>(kBucket, ""),
+            .credentialsProvider = makeCredentialsProvider(*config_)
+    });
 }
 }  // namespace facebook::velox::connector::clp

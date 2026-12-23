@@ -19,5 +19,6 @@ target_link_libraries(presto_clp_connector
         PUBLIC
         clp_connector_search
         PRIVATE
+        clp_connector_s3_auth
         clp_s::search
 )

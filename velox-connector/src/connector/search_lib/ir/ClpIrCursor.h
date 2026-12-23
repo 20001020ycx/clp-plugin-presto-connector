@@ -28,11 +28,11 @@ namespace facebook::velox::connector::clp::search_lib {
 class ClpIrCursor final : public BaseClpCursor {
 public:
     explicit ClpIrCursor(
-            clp_s::InputSource inputSource,
+            std::shared_ptr<s3::ReaderFactory const> s3ReaderFactory,
             std::string_view splitPath,
             bool ignoreCase
     )
-            : BaseClpCursor(inputSource, splitPath),
+            : BaseClpCursor(std::move(s3ReaderFactory), splitPath),
               ignoreCase_(ignoreCase) {}
 
     ClpIrCursor(ClpIrCursor const&) = delete;

@@ -36,7 +36,10 @@ class ClpQueryRunner;
 /// CLP-S archive.
 class ClpArchiveCursor final : public BaseClpCursor {
 public:
-    explicit ClpArchiveCursor(clp_s::InputSource inputSource, std::string_view splitPath);
+    explicit ClpArchiveCursor(
+            std::shared_ptr<s3::ReaderFactory const> s3ReaderFactory,
+            std::string_view splitPath
+    );
     ~ClpArchiveCursor() override;
 
     uint64_t fetchNext(uint64_t numRows) override;

@@ -12,11 +12,11 @@
  * limitations under the License.
  */
 
-#include "connector/search_lib/ClpS3Url.h"
+#include "connector/s3/ClpS3Url.h"
 
 #include <gtest/gtest.h>
 
-namespace facebook::velox::connector::clp::search_lib { namespace {
+namespace facebook::velox::connector::clp::s3 { namespace {
 constexpr char const* kSplitPath = "archives/default/abc123";
 
 // An S3-compatible store (e.g. MinIO) addressed path-style, with the bucket configured.
@@ -55,10 +55,10 @@ TEST(ClpS3UrlTest, trailingSlashOnEndPointIsNotDoubled) {
     EXPECT_EQ(constructS3Url("http://minio:9000/", "", "a"), "http://minio:9000/a");
 }
 
-TEST(ClpS3UrlTest, normalizeEndPointDropsAtMostOneSlash) {
-    EXPECT_EQ(normalizeS3EndPoint("http://minio:9000"), "http://minio:9000");
-    EXPECT_EQ(normalizeS3EndPoint("http://minio:9000/"), "http://minio:9000");
-    EXPECT_EQ(normalizeS3EndPoint("http://minio:9000//"), "http://minio:9000/");
-    EXPECT_EQ(normalizeS3EndPoint(""), "");
+TEST(ClpS3UrlTest, extraTrailingSlashDoesNotCreateAnEmptyBucket) {
+    EXPECT_EQ(
+            constructS3Url("http://minio:9000//", "fixtures", "logs/file.clps"),
+            "http://minio:9000/fixtures/logs/file.clps"
+    );
 }
-}}  // namespace facebook::velox::connector::clp::search_lib
+}}  // namespace facebook::velox::connector::clp::s3
