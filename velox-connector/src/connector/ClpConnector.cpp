@@ -14,27 +14,68 @@
  * limitations under the License.
  */
 
+#include "velox/common/config/Config.h"
 #include "connector/ClpConnector.h"
 #include "connector/ClpDataSource.h"
+#include "connector/ClpDecodeCache.h"
 
 namespace facebook::velox::connector::clp {
 
 ClpConnector::ClpConnector(
     const std::string& id,
     std::shared_ptr<const config::ConfigBase> config)
-    : Connector(id), config_(std::make_shared<ClpConfig>(std::move(config))) {}
+    : Connector(id), config_(std::make_shared<ClpConfig>(std::move(config))) {
+  const auto& options = config_->decodeCache();
+  if (options.enabled) {
+    decodeCache_ = std::make_shared<ClpDecodeCache>(id, options);
+  }
+}
 
 std::unique_ptr<DataSource> ClpConnector::createDataSource(
     const RowTypePtr& outputType,
     const ConnectorTableHandlePtr& tableHandle,
     const connector::ColumnHandleMap& columnHandles,
     ConnectorQueryCtx* connectorQueryCtx) {
+  std::string scanLabel;
+  if (config_->logSplitStats()) {
+    scanLabel = connectorQueryCtx->taskId() + "/" +
+        connectorQueryCtx->planNodeId() + "/" +
+        std::to_string(connectorQueryCtx->driverId());
+  }
+
+  const auto* session = connectorQueryCtx->sessionProperties();
+  const auto bytes =
+      session->get<int64_t>(ClpConfig::kDecodeCacheBytesSession, 0);
+  const bool clear =
+      session->get<bool>(ClpConfig::kDecodeCacheClearSession, false);
+  const bool log =
+      session->get<bool>(ClpConfig::kDecodeCacheStatsSession, false);
+  if (bytes != 0 || clear || log) {
+    const auto& options = config_->decodeCache();
+    VELOX_USER_CHECK(
+        decodeCache_ && options.managementEnabled,
+        "Decode cache management is disabled for this catalog");
+    VELOX_USER_CHECK(
+        bytes >= 0 && static_cast<uint64_t>(bytes) <= options.capacityBytes,
+        "decode_cache_bytes must be between 0 and {}",
+        options.capacityBytes);
+    decodeCache_->manage(
+        connectorQueryCtx->queryId(),
+        connectorQueryCtx->memoryPool()->root()->shared_from_this(),
+        bytes,
+        clear,
+        log);
+  }
   return std::make_unique<ClpDataSource>(
       outputType,
       tableHandle,
       columnHandles,
       connectorQueryCtx->memoryPool(),
-      config_);
+      config_,
+      session->get<bool>(ClpConfig::kDecodeCacheEnabledSession, true)
+          ? decodeCache_
+          : nullptr,
+      std::move(scanLabel));
 }
 
 std::unique_ptr<DataSink> ClpConnector::createDataSink(

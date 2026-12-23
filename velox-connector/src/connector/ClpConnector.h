@@ -21,6 +21,8 @@
 
 namespace facebook::velox::connector::clp {
 
+class ClpDecodeCache;
+
 class ClpConnector : public Connector {
  public:
   ClpConnector(
@@ -54,6 +56,8 @@ class ClpConnector : public Connector {
 
  private:
   std::shared_ptr<const ClpConfig> config_;
+  /// Shared by every query on this catalog; null when the cache is disabled.
+  std::shared_ptr<ClpDecodeCache> decodeCache_;
 };
 
 class ClpConnectorFactory : public ConnectorFactory {

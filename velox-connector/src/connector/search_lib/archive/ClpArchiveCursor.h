@@ -16,8 +16,10 @@
 
 #pragma once
 
+#include <optional>
 #include <unordered_set>
 
+#include "connector/ClpCacheRowFilter.h"
 #include "connector/search_lib/BaseClpCursor.h"
 
 namespace clp_s {
@@ -40,10 +42,26 @@ class ClpArchiveCursor final : public BaseClpCursor {
  public:
   explicit ClpArchiveCursor(
       clp_s::InputSource inputSource,
-      std::string_view splitPath);
+      std::string_view splitPath,
+      clp_s::NetworkAuthOption networkAuthOption,
+      std::shared_ptr<ClpScanStats> scanStats = nullptr);
   ~ClpArchiveCursor() override;
 
   uint64_t fetchNext(uint64_t numRows) override;
+
+  bool finishedSplit() const override {
+    // Metadata can prove there are no matches before opening packed streams.
+    return errorCode_ == ErrorCode::SchemaNotFound ||
+        errorCode_ == ErrorCode::InvalidTimestampRange ||
+        (currentSplitLoaded_ && currentSchemaIndex_ == matchedSchemas_.size());
+  }
+
+  /// Available after a completed scan of an archive with certified millisecond
+  /// bounds.
+  std::optional<ArchiveTimeRange> cacheTimeRange() const;
+  std::vector<CacheReplayColumn> cacheReplayColumns(
+      const RowTypePtr& outputType,
+      const ArchiveTimeRange* range) const;
 
   size_t getNumFilteredRows() const override;
 

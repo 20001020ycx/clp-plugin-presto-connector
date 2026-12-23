@@ -1,0 +1,4 @@
+[
+  {"name": "ts", "type": "Timestamp"},
+  {"name": "id", "type": "VarString"}
+]
