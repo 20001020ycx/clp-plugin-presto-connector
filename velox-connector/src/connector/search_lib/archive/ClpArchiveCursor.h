@@ -19,7 +19,7 @@
 #include <optional>
 #include <unordered_set>
 
-#include "connector/ClpCachePredicate.h"
+#include "connector/ClpCacheRowFilter.h"
 #include "connector/search_lib/BaseClpCursor.h"
 
 namespace clp_s {
@@ -59,6 +59,9 @@ class ClpArchiveCursor final : public BaseClpCursor {
   /// Available after a completed scan of an archive with certified millisecond
   /// bounds.
   std::optional<ArchiveTimeRange> cacheTimeRange() const;
+  std::vector<CacheReplayColumn> cacheReplayColumns(
+      const RowTypePtr& outputType,
+      const ArchiveTimeRange& range) const;
 
   size_t getNumFilteredRows() const override;
 

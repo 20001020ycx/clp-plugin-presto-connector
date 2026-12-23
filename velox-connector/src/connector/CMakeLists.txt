@@ -2,6 +2,7 @@ add_subdirectory(search_lib)
 
 add_library(presto_clp_connector STATIC
         ClpCachePredicate.cpp
+        ClpCacheRowFilter.cpp
         ClpConfig.cpp
         ClpConnector.cpp
         ClpDataSource.cpp

@@ -127,6 +127,7 @@ class ClpDataSource : public DataSource {
   uint64_t cacheMisses_{0};
   uint64_t coveringHits_{0};
   uint64_t emptyCoveringHits_{0};
+  uint64_t refinedHits_{0};
   uint64_t cacheInserts_{0};
   uint64_t cacheAborts_{0};
   /// Set when the whole split was served from the cache.

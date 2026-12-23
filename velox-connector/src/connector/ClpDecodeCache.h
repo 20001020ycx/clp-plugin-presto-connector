@@ -29,7 +29,7 @@
 
 #include <folly/container/EvictingCacheMap.h>
 
-#include "connector/ClpCachePredicate.h"
+#include "connector/ClpCacheRowFilter.h"
 #include "connector/ClpConfig.h"
 #include "connector/ClpDecodeCacheKey.h"
 #include "velox/vector/ComplexVector.h"
@@ -51,6 +51,10 @@ class CachedSplit {
     return covering_;
   }
 
+  bool refined() const {
+    return filter_.has_value();
+  }
+
   RowVectorPtr next(
       memory::MemoryPool* pool,
       const RowTypePtr& outputType,
@@ -62,6 +66,7 @@ class CachedSplit {
   std::string data_;
   const bool empty_;
   bool covering_{false};
+  std::optional<ClpCacheRowFilter> filter_;
   BufferInputStream input_;
   RowVectorPtr page_;
   vector_size_t pageOffset_{0};
@@ -115,7 +120,8 @@ class ClpDecodeCache {
   void rememberArchive(
       const DecodeCacheKeyInput& input,
       bool empty,
-      std::optional<ArchiveTimeRange> range);
+      std::optional<ArchiveTimeRange> range,
+      std::vector<CacheReplayColumn> columns = {});
   std::unique_ptr<CachedSplitBuilder> startCapture(std::string key);
 
   /// Apply the requested operations once for the worker's query context.
@@ -138,6 +144,7 @@ class ClpDecodeCache {
     std::string query;
     std::string projection;
     bool empty;
+    std::vector<CacheReplayColumn> columns;
   };
   struct ArchiveHints {
     std::optional<ArchiveTimeRange> range;

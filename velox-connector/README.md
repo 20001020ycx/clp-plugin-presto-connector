@@ -137,10 +137,16 @@ alternatives and half-open millisecond timestamp bounds. For example, if no even
 archive matched a message filter, adding a host filter and selecting the host still returns
 zero rows. A SQL filter applied after the scan cannot establish that the archive was empty.
 
-For nonempty pages, the projection must match and the time windows must select the same
-rows on that archive. The worker clips the cache comparison to the authoritative timestamp
-range recorded in the archive. It uses this range only for a single unambiguous native
-timestamp field with millisecond bounds in archive format 0.5 or later. The original KQL
+For nonempty pages, the projection must match. Equivalent archive-local windows can replay
+the pages directly. A narrower query can also filter the cached pages when the worker can
+prove predicate containment and read every filter field from the cached rows. This supports
+positive string alternatives on unambiguous scalar columns and half-open bounds on the
+authoritative timestamp. For example, a query for one host can reuse a scan for three hosts
+and apply its narrower time and message filters before Presto sorts or limits the results.
+Unsupported predicates and missing filter columns fall back to the archive reader.
+
+The worker clips the cache comparison to the authoritative timestamp range recorded in the
+archive. It uses this range only for a single unambiguous native timestamp field with millisecond bounds in archive format 0.5 or later. The original KQL
 runs on a miss. Each worker remembers up to four published scan keys for each of 512
 archive identities. Before replay it verifies the disk entry, including its full key and
 checksum.
@@ -178,8 +184,9 @@ set the three management properties. Session bypass is available independently.
 For example, `SET SESSION clp.decode_cache_enabled = false` bypasses the cache for the
 `clp` catalog until reset. Per-scan counters appear in query runtime statistics under
 `clp.decodeCache.hits`, `misses`, `inserts` and `abortedCaptures`. Within `hits`,
-`clp.decodeCache.coveringHits` counts replays from a different key and
-`clp.decodeCache.emptyCoveringHits` counts the zero-page subset.
+`clp.decodeCache.coveringHits` counts replays from a different key,
+`clp.decodeCache.emptyCoveringHits` counts the zero-page subset, and
+`clp.decodeCache.refinedHits` counts nonempty entries filtered during replay.
 
 [presto-native-dependency]: https://hub.docker.com/r/prestodb/presto-native-dependency
 [Task]: https://taskfile.dev

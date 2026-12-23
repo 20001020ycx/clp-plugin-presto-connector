@@ -264,13 +264,16 @@ RowVectorPtr CachedSplit::next(
     memory::MemoryPool* pool,
     const RowTypePtr& outputType,
     uint64_t maxRows) {
-  if (!page_) {
+  while (!page_) {
     if (input_.atEnd()) {
       return nullptr;
     }
     getNamedVectorSerde("Presto")->deserialize(
         &input_, pool, outputType, &page_, &kPageOptions);
     pageOffset_ = 0;
+    if (filter_) {
+      page_ = filter_->apply(std::move(page_));
+    }
   }
   const auto count = static_cast<vector_size_t>(std::min<uint64_t>(
       std::max<uint64_t>(1, maxRows), page_->size() - pageOffset_));
@@ -423,7 +426,8 @@ std::unique_ptr<CachedSplit> ClpDecodeCache::loadFromDisk(
 void ClpDecodeCache::rememberArchive(
     const DecodeCacheKeyInput& input,
     bool empty,
-    std::optional<ArchiveTimeRange> range) {
+    std::optional<ArchiveTimeRange> range,
+    std::vector<CacheReplayColumn> columns) {
   if ((!empty && !range) ||
       input.query.size() + input.projection.size() > 8192) {
     return;
@@ -438,7 +442,8 @@ void ClpDecodeCache::rememberArchive(
     archiveHints_.set(
         scope,
         ArchiveHints{
-            std::move(range), {{input.query, input.projection, empty}}});
+            std::move(range),
+            {{input.query, input.projection, empty, std::move(columns)}}});
     return;
   }
   auto& hints = it->second;
@@ -449,13 +454,15 @@ void ClpDecodeCache::rememberArchive(
     if (candidate.query == input.query &&
         candidate.projection == input.projection) {
       candidate.empty = empty;
+      candidate.columns = std::move(columns);
       return;
     }
   }
   if (hints.entries.size() == 4) {
     hints.entries.erase(hints.entries.begin());
   }
-  hints.entries.push_back({input.query, input.projection, empty});
+  hints.entries.push_back(
+      {input.query, input.projection, empty, std::move(columns)});
 }
 
 std::unique_ptr<CachedSplit> ClpDecodeCache::findCovering(
@@ -491,13 +498,20 @@ std::unique_ptr<CachedSplit> ClpDecodeCache::findCovering(
     }
     const auto previous = normalize(old.query);
     const bool equivalent = previous == query;
+    std::optional<ClpCacheRowFilter> filter;
     if (!equivalent) {
-      if (!old.empty || !requested) {
+      if (!requested) {
         continue;
       }
       const auto broader = ClpCachePredicate::parse(previous);
       if (!broader || !requested->implies(*broader)) {
         continue;
+      }
+      if (!old.empty) {
+        filter = ClpCacheRowFilter::bind(*requested, old.columns);
+        if (!filter) {
+          continue;
+        }
       }
     }
     auto key = scope;
@@ -505,11 +519,13 @@ std::unique_ptr<CachedSplit> ClpDecodeCache::findCovering(
     appendDecodeCacheKeyValue(key, old.projection);
     auto split = loadFromDisk(key);
     // Hints can outlive a file. Only the verified current payload can prove
-    // zero matches. Nonempty pages require identical rows and output layout.
+    // zero matches. Nonempty pages require the same layout and either an
+    // equivalent predicate or a bound filter that selects the requested rows.
     if (split &&
         (split->empty() ||
-         (equivalent && old.projection == input.projection))) {
+         ((equivalent || filter) && old.projection == input.projection))) {
       split->covering_ = true;
+      split->filter_ = std::move(filter);
       return split;
     }
   }

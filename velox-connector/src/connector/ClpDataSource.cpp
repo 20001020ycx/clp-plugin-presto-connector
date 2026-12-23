@@ -140,6 +140,7 @@ ClpDataSource::getRuntimeStats() {
     const uint64_t aborted = cacheAborts_ + static_cast<bool>(cacheBuilder_);
     result.emplace("clp.decodeCache.hits", RuntimeMetric(cacheHits_));
     result.emplace("clp.decodeCache.coveringHits", RuntimeMetric(coveringHits_));
+    result.emplace("clp.decodeCache.refinedHits", RuntimeMetric(refinedHits_));
     result.emplace(
         "clp.decodeCache.emptyCoveringHits", RuntimeMetric(emptyCoveringHits_));
     result.emplace("clp.decodeCache.misses", RuntimeMetric(cacheMisses_));
@@ -274,6 +275,7 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
         pendingCacheKey_.clear();
         ++cacheHits_;
         coveringHits_ += cachedSplit_->covering();
+        refinedHits_ += cachedSplit_->refined();
         emptyCoveringHits_ += cachedSplit_->covering() && cachedSplit_->empty();
         return;
       }
@@ -332,7 +334,12 @@ std::optional<RowVectorPtr> ClpDataSource::next(
                     ? std::nullopt
                     : archive.cacheTimeRange();
                 decodeCache_->rememberArchive(
-                    *archiveCacheInput_, cacheBuilder_->empty(), range);
+                    *archiveCacheInput_,
+                    cacheBuilder_->empty(),
+                    range,
+                    range && !cacheBuilder_->empty()
+                        ? archive.cacheReplayColumns(outputType_, *range)
+                        : std::vector<CacheReplayColumn>{});
               }
             }
           } else {

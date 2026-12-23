@@ -16,6 +16,7 @@
 
 #include <glog/logging.h>
 
+#include <algorithm>
 #include <limits>
 
 #include "clp_s/ArchiveReader.hpp"
@@ -116,6 +117,40 @@ uint64_t ClpArchiveCursor::fetchNext(uint64_t numRows) {
   return 0;
 }
 
+namespace {
+// Direct scalar projections can differ from KQL on mixed types, arrays or
+// ambiguous paths. Resolve the same unqualified path across the archive tree.
+std::vector<int32_t> scalarNodes(
+    const SchemaTree& tree,
+    const std::vector<std::string>& tokens) {
+  for (const auto& [root, id] : tree.get_subtrees()) {
+    if (root.first.empty() && root.second != NodeType::Metadata &&
+        root.second != NodeType::Object) {
+      return {};
+    }
+  }
+  auto node = tree.get_object_subtree_node_id_for_namespace("");
+  std::vector<int32_t> children;
+  for (const auto& token : tokens) {
+    if (node < 0 || tree.get_node(node).get_type() != NodeType::Object) {
+      return {};
+    }
+    children.clear();
+    for (auto child : tree.get_node(node).get_children_ids()) {
+      const auto name = tree.get_node(child).get_key_name();
+      if (name.empty()) {
+        return {};
+      }
+      if (name == token) {
+        children.push_back(child);
+      }
+    }
+    node = children.size() == 1 ? children.front() : -1;
+  }
+  return children;
+}
+} // namespace
+
 std::optional<ArchiveTimeRange> ClpArchiveCursor::cacheTimeRange() const {
   if (!currentSplitLoaded_ || archiveReader_->has_deprecated_timestamp_format()) {
     return std::nullopt;
@@ -141,40 +176,11 @@ std::optional<ArchiveTimeRange> ClpArchiveCursor::cacheTimeRange() const {
   // A mixed-type field can also match KQL through a numeric or array node
   // whose values lie outside the dictionary. Certify the entire field path.
   auto const tree = archiveReader_->get_schema_tree();
-  // Unqualified KQL resolves against every non-metadata root in the namespace.
-  for (auto const& [root, id] : tree->get_subtrees()) {
-    if (root.first == auth->second && root.second != NodeType::Metadata &&
-        root.second != NodeType::Object) {
-      return std::nullopt;
-    }
-  }
-  auto node = tree->get_object_subtree_node_id_for_namespace(auth->second);
-  if (node < 0) {
-    return std::nullopt;
-  }
-  for (auto const& token : auth->first) {
-    int32_t child = -1;
-    for (auto id : tree->get_node(node).get_children_ids()) {
-      auto const& candidate = tree->get_node(id);
-      // KQL can descend through unnamed nodes without consuming a path token.
-      if (candidate.get_key_name().empty()) {
-        return std::nullopt;
-      }
-      if (candidate.get_key_name() == token) {
-        if (child >= 0) {
-          return std::nullopt;
-        }
-        child = id;
-      }
-    }
-    if (child < 0 || tree->get_node(node).get_type() != NodeType::Object) {
-      return std::nullopt;
-    }
-    node = child;
-  }
+  auto nodes = scalarNodes(*tree, auth->first);
   auto const& range = *entry;
-  if (tree->get_node(node).get_type() != NodeType::Timestamp ||
-      !range.get_column_ids().contains(node) ||
+  if (nodes.size() != 1 ||
+      tree->get_node(nodes.front()).get_type() != NodeType::Timestamp ||
+      !range.get_column_ids().contains(nodes.front()) ||
       range.get_timestamp_encoding() != TimestampEntry::Epoch) {
     return std::nullopt;
   }
@@ -184,6 +190,66 @@ std::optional<ArchiveTimeRange> ClpArchiveCursor::cacheTimeRange() const {
     return std::nullopt;
   }
   return ArchiveTimeRange{range.get_key_name(), first, last + 1};
+}
+
+std::vector<CacheReplayColumn> ClpArchiveCursor::cacheReplayColumns(
+    const RowTypePtr& outputType,
+    const ArchiveTimeRange& range) const {
+  std::vector<CacheReplayColumn> columns;
+  std::vector<column_index_t> channels;
+  size_t leaf = 0;
+  const auto tree = archiveReader_->get_schema_tree();
+  const auto schemas = archiveReader_->get_schema_map();
+  auto visit = [&](auto&& self, const TypePtr& type) -> void {
+    if (type->isRow()) {
+      const auto& row = type->asRow();
+      for (column_index_t i = 0; i < row.size(); ++i) {
+        channels.push_back(i);
+        self(self, row.childAt(i));
+        channels.pop_back();
+      }
+      return;
+    }
+    const auto& field = outputColumns_.at(leaf++);
+    if (type->kind() == TypeKind::TIMESTAMP && field.name == range.path) {
+      columns.push_back({field.name, channels, type->kind()});
+      return;
+    }
+    if (type->kind() != TypeKind::VARCHAR ||
+        field.name == ClpColumnHandle::jsonStringColumnName_) {
+      return;
+    }
+    std::vector<std::string> tokens;
+    std::string nameSpace;
+    if (!tokenize_column_descriptor(field.name, tokens, nameSpace) ||
+        !nameSpace.empty()) {
+      return;
+    }
+    auto nodes = scalarNodes(*tree, tokens);
+    if (nodes.empty() || !std::all_of(nodes.begin(), nodes.end(), [&](auto id) {
+          auto kind = tree->get_node(id).get_type();
+          return kind == NodeType::ClpString || kind == NodeType::VarString;
+        })) {
+      return;
+    }
+    // A path may use both string encodings in different event schemas.
+    // Projection takes the first reader, whereas KQL tests all readers.
+    if (nodes.size() > 1 &&
+        std::any_of(
+            matchedSchemas_.begin(), matchedSchemas_.end(), [&](auto id) {
+              const auto& schema = schemas->at(id);
+              return std::count_if(
+                         schema.begin(), schema.end(), [&](int32_t n) {
+                           return std::find(nodes.begin(), nodes.end(), n) !=
+                               nodes.end();
+                         }) > 1;
+            })) {
+      return;
+    }
+    columns.push_back({field.name, channels, type->kind()});
+  };
+  visit(visit, outputType);
+  return columns;
 }
 
 size_t ClpArchiveCursor::getNumFilteredRows() const {

@@ -198,8 +198,8 @@ def test_sql_residual_does_not_prove_empty_archive(client: PrestoClient) -> None
 
 
 @pytest.mark.archive
-def test_archive_bounds_cover_only_equivalent_time_windows(client: PrestoClient) -> None:
-    """Reuse nonempty pages for an equivalent pan and rescan at a real event boundary."""
+def test_replay_equivalent_and_refine_narrower_time_windows(client: PrestoClient) -> None:
+    """An equivalent pan replays directly; a real event boundary needs row filtering."""
 
     def window(start: str, end: str) -> str:
         return (
@@ -214,13 +214,14 @@ def test_archive_bounds_cover_only_equivalent_time_windows(client: PrestoClient)
         ["last"],
         ["middle"],
     ]
-    for sql, ids, hits in [
-        (window("08:44:00", "08:46:00"), ["first", "last", "middle"], 1),
-        (window("08:45:01", "08:45:02"), ["middle"], 0),
+    for sql, ids, refined in [
+        (window("08:44:00", "08:46:00"), ["first", "last", "middle"], 0),
+        (window("08:45:01", "08:45:02"), ["middle"], 1),
     ]:
         rows, metrics = client.run_with_metrics(sql)
         assert rows == client.run(sql, {"clp.decode_cache_enabled": "false"}) == [[i] for i in ids]
-        assert cache_metric(metrics, "coveringHits") == hits
+        assert cache_metric(metrics, "coveringHits") == 1
+        assert cache_metric(metrics, "refinedHits") == refined
         assert cache_metric(metrics, "emptyCoveringHits") == 0
 
 
@@ -235,3 +236,37 @@ def test_legacy_archive_uses_exact_time_windows(client: PrestoClient) -> None:
     rows, metrics = client.run_with_metrics(pan)
     assert rows == client.run(pan, {"clp.decode_cache_enabled": "false"}) == expected
     assert cache_metric(metrics, "hits") == 0
+
+
+@pytest.mark.archive
+def test_refine_complete_pages_before_sort_and_limit(client: PrestoClient) -> None:
+    """A narrow scan can return rows outside the priming query's SQL LIMIT."""
+    source = (
+        "SELECT ts, id FROM clp.default.cache_time_range "
+        "WHERE ts >= TIMESTAMP '2025-04-30 08:45:00' "
+    )
+    broad = source + "AND (id LIKE '%i%' OR id = 'last') ORDER BY ts LIMIT 1"
+    narrow = (
+        source + "AND ts < TIMESTAMP '2025-04-30 08:45:02' "
+        "AND id LIKE '%i%' AND id LIKE 'm_ddle' ORDER BY ts LIMIT 1"
+    )
+    # Each cached page holds one row. Replay must continue past empty pages.
+    first = client.run(
+        broad,
+        {
+            "clp.decode_cache_clear": "true",
+            "preferred_output_batch_rows": "1",
+            "max_output_batch_rows": "1",
+        },
+    )
+    assert [r[1] for r in first] == ["first"]
+    rows, stats = client.run_with_metrics(narrow)
+    assert rows == client.run(narrow, {"clp.decode_cache_enabled": "false"})
+    assert [r[1] for r in rows] == ["middle"]
+    assert cache_metric(stats, "refinedHits") == 1
+    assert cache_metric(stats, "emptyCoveringHits") == cache_metric(stats, "misses") == 0
+    # The narrow result cannot supply the broader one.
+    client.run(narrow, {"clp.decode_cache_clear": "true"})
+    rows, stats = client.run_with_metrics(broad)
+    assert rows == first
+    assert cache_metric(stats, "hits") == 0
