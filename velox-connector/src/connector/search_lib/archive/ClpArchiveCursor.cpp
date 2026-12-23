@@ -194,7 +194,7 @@ std::optional<ArchiveTimeRange> ClpArchiveCursor::cacheTimeRange() const {
 
 std::vector<CacheReplayColumn> ClpArchiveCursor::cacheReplayColumns(
     const RowTypePtr& outputType,
-    const ArchiveTimeRange& range) const {
+    const ArchiveTimeRange* range) const {
   std::vector<CacheReplayColumn> columns;
   std::vector<column_index_t> channels;
   size_t leaf = 0;
@@ -211,7 +211,8 @@ std::vector<CacheReplayColumn> ClpArchiveCursor::cacheReplayColumns(
       return;
     }
     const auto& field = outputColumns_.at(leaf++);
-    if (type->kind() == TypeKind::TIMESTAMP && field.name == range.path) {
+    if (type->kind() == TypeKind::TIMESTAMP && range != nullptr &&
+        field.name == range->path) {
       columns.push_back({field.name, channels, type->kind()});
       return;
     }

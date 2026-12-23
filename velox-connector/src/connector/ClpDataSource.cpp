@@ -16,9 +16,11 @@
 
 #include <glog/logging.h>
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "connector/ClpColumnHandle.h"
@@ -65,6 +67,45 @@ std::string escapeJson(std::string_view value) {
   return escaped;
 }
 
+struct ScanColumn {
+  std::shared_ptr<const ClpColumnHandle> handle;
+  column_index_t output;
+  std::string type;
+};
+
+auto cacheColumnIdentity(const ScanColumn& column) {
+  return std::tie(column.handle->originalColumnName(), column.type);
+}
+
+// Presto can both reorder and rename scan variables. Use the CLP column
+// descriptors for storage and keep each nested ROW in its declared order.
+RowTypePtr cacheRowType(
+    const RowTypePtr& output,
+    std::vector<ScanColumn>& columns,
+    std::vector<column_index_t>& outputChannels) {
+  std::stable_sort(
+      columns.begin(), columns.end(), [](const auto& a, const auto& b) {
+        return cacheColumnIdentity(a) < cacheColumnIdentity(b);
+      });
+  std::vector<std::string> names;
+  std::vector<TypePtr> types;
+  bool remap = false;
+  for (column_index_t i = 0; i < columns.size(); ++i) {
+    const auto& column = columns[i];
+    names.push_back(column.handle->originalColumnName());
+    types.push_back(output->childAt(column.output));
+    remap |= i != column.output || names.back() != output->nameOf(i);
+  }
+  if (!remap) {
+    return output;
+  }
+  outputChannels.resize(columns.size());
+  for (column_index_t i = 0; i < columns.size(); ++i) {
+    outputChannels[columns[i].output] = i;
+  }
+  return ROW(std::move(names), std::move(types));
+}
+
 } // namespace
 
 ClpDataSource::ClpDataSource(
@@ -77,6 +118,7 @@ ClpDataSource::ClpDataSource(
     std::string scanLabel)
     : pool_(pool),
       outputType_(outputType),
+      scanType_(outputType),
       scanStats_(std::make_shared<search_lib::ClpScanStats>()),
       logSplitStats_(clpConfig->logSplitStats()),
       scanLabel_(std::move(scanLabel)),
@@ -86,7 +128,9 @@ ClpDataSource::ClpDataSource(
   storageType_ = clpConfig->storageType();
   s3AuthProvider_ = clpConfig->s3AuthProvider();
 
-  for (const auto& outputName : outputType->names()) {
+  sourceColumns_.reserve(outputType->size());
+  for (column_index_t i = 0; i < outputType->size(); ++i) {
+    auto const& outputName = outputType->nameOf(i);
     auto columnHandle = columnHandles.find(outputName);
     VELOX_CHECK(
         columnHandle != columnHandles.end(),
@@ -98,9 +142,9 @@ ClpDataSource::ClpDataSource(
         clpColumnHandle,
         "ColumnHandle must be an instance of ClpColumnHandle for output name: {}",
         outputName);
-    auto columnName = clpColumnHandle->originalColumnName();
-    auto columnType = clpColumnHandle->columnType();
-    addFieldsRecursively(columnType, columnName);
+    sourceColumns_.push_back(std::move(clpColumnHandle));
+    auto const& column = sourceColumns_.back();
+    addFieldsRecursively(column->columnType(), column->originalColumnName(), fields_);
   }
 }
 
@@ -169,13 +213,14 @@ void ClpDataSource::finishSplit() {
 
 void ClpDataSource::addFieldsRecursively(
     const TypePtr& columnType,
-    const std::string& parentName) {
+    const std::string& parentName,
+    std::vector<search_lib::Field>& fields) {
   if (columnType->kind() == TypeKind::ROW) {
     const auto& rowType = columnType->asRow();
     for (uint32_t i = 0; i < rowType.size(); ++i) {
       const auto& childType = rowType.childAt(i);
       const auto childName = parentName + "." + rowType.nameOf(i);
-      addFieldsRecursively(childType, childName);
+      addFieldsRecursively(childType, childName, fields);
     }
   } else {
     search_lib::ColumnType clpColumnType = search_lib::ColumnType::Unknown;
@@ -205,19 +250,72 @@ void ClpDataSource::addFieldsRecursively(
       default:
         VELOX_USER_FAIL("Type not supported: {}", columnType->name());
     }
-    fields_.emplace_back(search_lib::Field{clpColumnType, parentName});
+    fields.emplace_back(search_lib::Field{clpColumnType, parentName});
   }
 }
 
-std::string ClpDataSource::cacheProjection() const {
-  std::string projection;
-  for (const auto& field : fields_) {
-    appendDecodeCacheKeyValue(
-        projection, std::to_string(static_cast<int>(field.type)));
-    appendDecodeCacheKeyValue(projection, field.name);
+void ClpDataSource::ensureCacheLayout() {
+  if (cacheLayoutReady_) {
+    return;
   }
-  appendDecodeCacheKeyValue(projection, outputType_->toString());
-  return projection;
+  std::vector<ScanColumn> columns;
+  columns.reserve(sourceColumns_.size());
+  for (column_index_t i = 0; i < sourceColumns_.size(); ++i) {
+    columns.push_back({sourceColumns_[i], i, outputType_->childAt(i)->toString()});
+  }
+  scanType_ = cacheRowType(outputType_, columns, outputChannels_);
+  std::vector<std::string> columnSignatures;
+  std::vector<std::string> fieldSignatures;
+  for (auto const& column : columns) {
+    auto const& clpColumnHandle = column.handle;
+    auto const columnName = clpColumnHandle->originalColumnName();
+    auto const columnType = clpColumnHandle->columnType();
+    auto const start = cacheFields_.size();
+    addFieldsRecursively(columnType, columnName, cacheFields_);
+    // Keep the leaves of a nested ROW together in their declared order.
+    std::string signature;
+    for (size_t i = start; i < cacheFields_.size(); ++i) {
+      auto const& field = cacheFields_[i];
+      appendDecodeCacheKeyValue(
+          signature, std::to_string(static_cast<int>(field.type)));
+      appendDecodeCacheKeyValue(signature, field.name);
+    }
+    cacheProjection_ += signature;
+    if (!outputChannels_.empty()) {
+      columnSignatures.push_back(std::move(signature));
+    }
+    std::string fieldSignature;
+    appendDecodeCacheKeyValue(fieldSignature, column.type);
+    appendDecodeCacheKeyValue(fieldSignature, columnName);
+    fieldSignatures.push_back(std::move(fieldSignature));
+  }
+  appendDecodeCacheKeyValue(cacheProjection_, scanType_->toString());
+  if (!outputChannels_.empty()) {
+    for (auto channel : outputChannels_) {
+      legacyProjection_ += columnSignatures[channel];
+    }
+    appendDecodeCacheKeyValue(legacyProjection_, outputType_->toString());
+  }
+  if (columns.size() <= 32 && cacheProjection_.size() <= 4096) {
+    auto coverage = std::make_shared<CacheCoverage>();
+    coverage->type = scanType_;
+    coverage->fields = std::move(fieldSignatures);
+    scanCoverage_ = std::move(coverage);
+  }
+  cacheLayoutReady_ = true;
+}
+
+RowVectorPtr ClpDataSource::inOutputOrder(RowVectorPtr rows) const {
+  if (!rows || outputChannels_.empty()) {
+    return rows;
+  }
+  std::vector<VectorPtr> children;
+  children.reserve(outputChannels_.size());
+  for (auto channel : outputChannels_) {
+    children.push_back(rows->childAt(channel));
+  }
+  return std::make_shared<RowVector>(
+      pool_, outputType_, rows->nulls(), rows->size(), std::move(children));
 }
 
 void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
@@ -237,6 +335,8 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
   cachedSplit_.reset();
   pendingCacheKey_.clear();
   archiveCacheInput_.reset();
+  legacyHit_ = false;
+  useCacheLayout_ = false;
 
   std::string splitPath = clpSplit->path_;
   clp_s::InputSource inputSource;
@@ -259,18 +359,29 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
     const bool local = storageType_ == ClpConfig::StorageType::kFs;
     auto identity = local ? decodeCacheFileIdentity(splitPath) : std::string{};
     if (!local || !identity.empty()) {
+      useCacheLayout_ = true;
+      ensureCacheLayout();
       DecodeCacheKeyInput input{
           .catalog = clpSplit->connectorId,
           .splitKind = std::to_string(static_cast<int>(clpSplit->type_)),
           .path = splitPath,
           .fileIdentity = std::move(identity),
           .query = query,
-          .projection = cacheProjection()};
+          .projection = cacheProjection_};
       pendingCacheKey_ = buildDecodeCacheKey(input);
+      std::string legacyKey;
+      if (!legacyProjection_.empty()) {
+        auto legacyInput = input;
+        legacyInput.projection = legacyProjection_;
+        legacyKey = buildDecodeCacheKey(legacyInput);
+      }
       archiveCacheInput_ = std::move(input);
       cachedSplit_ = decodeCache_->find(
           pendingCacheKey_,
-          &*archiveCacheInput_);
+          &*archiveCacheInput_,
+          scanCoverage_ ? scanCoverage_.get() : nullptr,
+          legacyKey,
+          legacyHit_);
       if (cachedSplit_) {
         pendingCacheKey_.clear();
         ++cacheHits_;
@@ -294,7 +405,7 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
         "Unsupported split type: {}", static_cast<int>(clpSplit->type_));
   }
 
-  cursor_->executeQuery(query, fields_);
+  cursor_->executeQuery(query, useCacheLayout_ ? cacheFields_ : fields_);
 }
 
 std::optional<RowVectorPtr> ClpDataSource::next(
@@ -304,10 +415,11 @@ std::optional<RowVectorPtr> ClpDataSource::next(
   {
     ScanPhaseTimer timer(scanStats_.get(), ScanPhase::kNext);
     if (cachedSplit_) {
-      auto rows = cachedSplit_->next(pool_, outputType_, size);
+      auto rows = cachedSplit_->next(
+          pool_, legacyHit_ ? outputType_ : scanType_, size);
       if (rows) {
         completedRows_ += rows->size();
-        result = rows;
+        result = legacyHit_ ? rows : inOutputOrder(std::move(rows));
       }
     } else {
       // Capture starts lazily, when the split actually begins scanning, so
@@ -337,9 +449,11 @@ std::optional<RowVectorPtr> ClpDataSource::next(
                     *archiveCacheInput_,
                     cacheBuilder_->empty(),
                     range,
-                    range && !cacheBuilder_->empty()
-                        ? archive.cacheReplayColumns(outputType_, *range)
-                        : std::vector<CacheReplayColumn>{});
+                    !cacheBuilder_->empty()
+                        ? archive.cacheReplayColumns(
+                              scanType_, range ? &*range : nullptr)
+                        : std::vector<CacheReplayColumn>{},
+                    scanCoverage_.get());
               }
             }
           } else {
@@ -350,12 +464,15 @@ std::optional<RowVectorPtr> ClpDataSource::next(
       } else {
         completedRows_ += rowsScanned;
         auto rows = std::dynamic_pointer_cast<RowVector>(
-            cursor_->createVector(pool_, outputType_, rowsFiltered));
+            cursor_->createVector(
+                pool_,
+                useCacheLayout_ ? scanType_ : outputType_,
+                rowsFiltered));
         if (cacheBuilder_ && !cacheBuilder_->append(rows)) {
           ++cacheAborts_;
           cacheBuilder_.reset();
         }
-        result = rows;
+        result = useCacheLayout_ ? inOutputOrder(std::move(rows)) : std::move(rows);
       }
     }
   }

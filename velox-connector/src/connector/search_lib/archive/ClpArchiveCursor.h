@@ -61,7 +61,7 @@ class ClpArchiveCursor final : public BaseClpCursor {
   std::optional<ArchiveTimeRange> cacheTimeRange() const;
   std::vector<CacheReplayColumn> cacheReplayColumns(
       const RowTypePtr& outputType,
-      const ArchiveTimeRange& range) const;
+      const ArchiveTimeRange* range) const;
 
   size_t getNumFilteredRows() const override;
 

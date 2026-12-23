@@ -269,10 +269,28 @@ RowVectorPtr CachedSplit::next(
       return nullptr;
     }
     getNamedVectorSerde("Presto")->deserialize(
-        &input_, pool, outputType, &page_, &kPageOptions);
+        &input_, pool, readType_ ? readType_ : outputType, &page_, &kPageOptions);
     pageOffset_ = 0;
+    // Apply the narrower predicate in the layout the page was stored in,
+    // before selecting the requested channels.
     if (filter_) {
       page_ = filter_->apply(std::move(page_));
+    }
+    if (!page_) {
+      continue;
+    }
+    if (readType_) {
+      std::vector<VectorPtr> children;
+      children.reserve(channels_.size());
+      for (auto channel : channels_) {
+        children.push_back(page_->childAt(channel));
+      }
+      page_ = std::make_shared<RowVector>(
+          pool,
+          outputType,
+          page_->nulls(),
+          page_->size(),
+          std::move(children));
     }
   }
   const auto count = static_cast<vector_size_t>(std::min<uint64_t>(
@@ -323,18 +341,67 @@ bool CachedSplitBuilder::append(const RowVectorPtr& batch) {
   // propagate through the scan just as they do on the uncached path.
   batch->loadedVector();
   try {
-    // Bound the working set of a single page before the codec sees it.
-    if (batch->estimateFlatSize() > byteLimit_) {
-      return false;
-    }
     if (!serializer_) {
       serializer_ = getNamedVectorSerde("Presto")->createBatchSerializer(
           batch->pool(), &kPageOptions);
     }
+    if (!output_) {
+      return false;
+    }
+    const uint64_t used = static_cast<uint64_t>(output_.tellp());
+    if (used + sizeof(uint32_t) > byteLimit_) {
+      return false;
+    }
+    const uint64_t remaining = byteLimit_ - used - sizeof(uint32_t);
     OStreamOutputStream stream(&output_);
-    serializer_->serialize(batch, &stream);
-    return output_.good() &&
-        static_cast<uint64_t>(output_.tellp()) + sizeof(uint32_t) <= byteLimit_;
+    const auto flatBytes = batch->estimateFlatSize();
+    if (flatBytes <= remaining) {
+      serializer_->serialize(batch, &stream);
+      return output_.good() &&
+          static_cast<uint64_t>(output_.tellp()) + sizeof(uint32_t) <= byteLimit_;
+    }
+
+    // A constant or dictionary can have a large flattened size and a small
+    // Presto representation. Size the selected rows in their wire encoding.
+    // The serde's size counter is signed 32-bit; start with smaller ranges
+    // when the whole batch could overflow it.
+    const uint64_t pieces =
+        1 + (flatBytes - 1) / std::numeric_limits<int32_t>::max();
+    IndexRange range{
+        0,
+        static_cast<vector_size_t>(1 + (batch->size() - 1) / pieces)};
+    Scratch scratch;
+    const folly::Range<const IndexRange*> selected(&range, 1);
+    while (range.begin < batch->size()) {
+      if (!output_) {
+        return false;
+      }
+      const uint64_t written = static_cast<uint64_t>(output_.tellp());
+      if (written + sizeof(uint32_t) > byteLimit_) {
+        return false;
+      }
+      const uint64_t remainingBytes =
+          byteLimit_ - written - sizeof(uint32_t);
+      vector_size_t bytes = 0;
+      auto* size = &bytes;
+      serializer_->estimateSerializedSize(batch, selected, &size, scratch);
+      if (bytes < 0 || static_cast<uint64_t>(bytes) > remainingBytes) {
+        if (range.size == 1) {
+          return false;
+        }
+        range.size /= 2;
+        continue;
+      }
+      serializer_->serialize(batch, selected, scratch, &stream);
+      if (!output_ ||
+          static_cast<uint64_t>(output_.tellp()) + sizeof(uint32_t) >
+              byteLimit_) {
+        return false;
+      }
+      range.begin += range.size;
+      range.size = std::min(range.size, batch->size() - range.begin);
+    }
+    return true;
   } catch (const VeloxException& error) {
     LOG_FIRST_N(WARNING, 1)
         << "CLP cache page serialization failed: " << error.what();
@@ -427,14 +494,24 @@ void ClpDecodeCache::rememberArchive(
     const DecodeCacheKeyInput& input,
     bool empty,
     std::optional<ArchiveTimeRange> range,
-    std::vector<CacheReplayColumn> columns) {
-  if ((!empty && !range) ||
+    std::vector<CacheReplayColumn> columns,
+    const CacheCoverage* coverage) {
+  if (coverage &&
+      (!coverage->type || coverage->fields.size() != coverage->type->size() ||
+       coverage->fields.size() > 32)) {
+    coverage = nullptr;
+  }
+  if ((!empty && !range && nullptr == coverage) ||
       input.query.size() + input.projection.size() > 8192) {
     return;
   }
   auto scope = buildDecodeCacheScope(input);
   if (scope.size() > 8192) {
     return;
+  }
+  std::optional<CacheCoverage> remembered;
+  if (coverage) {
+    remembered = *coverage;
   }
   std::lock_guard lock(hintsMutex_);
   auto it = archiveHints_.find(scope);
@@ -443,7 +520,11 @@ void ClpDecodeCache::rememberArchive(
         scope,
         ArchiveHints{
             std::move(range),
-            {{input.query, input.projection, empty, std::move(columns)}}});
+            {{input.query,
+              input.projection,
+              empty,
+              std::move(columns),
+              std::move(remembered)}}});
     return;
   }
   auto& hints = it->second;
@@ -454,7 +535,12 @@ void ClpDecodeCache::rememberArchive(
     if (candidate.query == input.query &&
         candidate.projection == input.projection) {
       candidate.empty = empty;
-      candidate.columns = std::move(columns);
+      if (!columns.empty()) {
+        candidate.columns = std::move(columns);
+      }
+      if (remembered) {
+        candidate.coverage = std::move(remembered);
+      }
       return;
     }
   }
@@ -462,12 +548,18 @@ void ClpDecodeCache::rememberArchive(
     hints.entries.erase(hints.entries.begin());
   }
   hints.entries.push_back(
-      {input.query, input.projection, empty, std::move(columns)});
+      {input.query,
+       input.projection,
+       empty,
+       std::move(columns),
+       std::move(remembered)});
 }
 
 std::unique_ptr<CachedSplit> ClpDecodeCache::findCovering(
-    const DecodeCacheKeyInput& input) {
-  if (input.query.size() + input.projection.size() > 8192) {
+    const DecodeCacheKeyInput& input,
+    const CacheCoverage& request) {
+  if (input.query.size() + input.projection.size() > 8192 ||
+      !request.type || request.fields.size() != request.type->size()) {
     return nullptr;
   }
   const auto scope = buildDecodeCacheScope(input);
@@ -493,7 +585,24 @@ std::unique_ptr<CachedSplit> ClpDecodeCache::findCovering(
   const auto query = normalize(input.query);
   const auto requested = ClpCachePredicate::parse(query);
   for (const auto& old : hints.entries) {
-    if (!old.empty && old.projection != input.projection) {
+    const bool hasCoverage = old.coverage && old.coverage->type &&
+        old.coverage->fields.size() == old.coverage->type->size();
+    std::vector<column_index_t> channels;
+    if (hasCoverage) {
+      for (const auto& field : request.fields) {
+        auto it = std::find(
+            old.coverage->fields.begin(), old.coverage->fields.end(), field);
+        if (it == old.coverage->fields.end()) {
+          break;
+        }
+        channels.push_back(
+            static_cast<column_index_t>(
+                std::distance(old.coverage->fields.begin(), it)));
+      }
+      if (!old.empty && channels.size() != request.fields.size()) {
+        continue;
+      }
+    } else if (!old.empty && old.projection != input.projection) {
       continue;
     }
     const auto previous = normalize(old.query);
@@ -519,31 +628,63 @@ std::unique_ptr<CachedSplit> ClpDecodeCache::findCovering(
     appendDecodeCacheKeyValue(key, old.projection);
     auto split = loadFromDisk(key);
     // Hints can outlive a file. Only the verified current payload can prove
-    // zero matches. Nonempty pages require the same layout and either an
-    // equivalent predicate or a bound filter that selects the requested rows.
-    if (split &&
-        (split->empty() ||
-         ((equivalent || filter) && old.projection == input.projection))) {
+    // zero matches. Nonempty pages require every requested column and either
+    // an equivalent predicate or a bound filter that selects the requested
+    // rows.
+    if (!split) {
+      continue;
+    }
+    if (split->empty()) {
       split->covering_ = true;
       split->filter_ = std::move(filter);
       return split;
     }
+    if (!equivalent && !filter) {
+      continue;
+    }
+    if (hasCoverage) {
+      if (channels.size() != request.fields.size()) {
+        continue;
+      }
+      split->covering_ = true;
+      split->selectChannels(old.coverage->type, std::move(channels));
+      split->filter_ = std::move(filter);
+      return split;
+    }
+    if (old.projection != input.projection) {
+      continue;
+    }
+    split->covering_ = true;
+    split->filter_ = std::move(filter);
+    return split;
   }
   return nullptr;
 }
 
 std::unique_ptr<CachedSplit> ClpDecodeCache::find(
     const std::string& key,
-    const DecodeCacheKeyInput* archive) {
+    const DecodeCacheKeyInput* archive,
+    const CacheCoverage* coverage,
+    const std::string& legacyKey,
+    bool& legacyHit) {
+  legacyHit = false;
   std::unique_ptr<CachedSplit> split;
   try {
     ensureDirectory();
     split = loadFromDisk(key);
-    if (archive) {
-      if (!split) {
-        split = findCovering(*archive);
-      } else if (split->empty()) {
-        rememberArchive(*archive, true, std::nullopt);
+    if (split) {
+      if (archive && (coverage || split->empty())) {
+        rememberArchive(*archive, split->empty(), std::nullopt, {}, coverage);
+      }
+    } else {
+      if (!legacyKey.empty()) {
+        // Older writers stored columns in query order. Its key certifies
+        // that exact layout, but it cannot seed a canonical-layout hint.
+        split = loadFromDisk(legacyKey);
+        legacyHit = split != nullptr;
+      }
+      if (!split && archive && coverage) {
+        split = findCovering(*archive, *coverage);
       }
     }
   } catch (const std::system_error&) {

@@ -21,9 +21,11 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "velox/connectors/Connector.h"
 
+#include "connector/ClpColumnHandle.h"
 #include "connector/ClpConfig.h"
 #include "connector/ClpDecodeCacheKey.h"
 #include "connector/search_lib/BaseClpCursor.h"
@@ -39,6 +41,7 @@ class ClpS3AuthProviderBase;
 class ClpDecodeCache;
 class CachedSplit;
 class CachedSplitBuilder;
+struct CacheCoverage;
 
 class ClpDataSource : public DataSource {
  public:
@@ -92,29 +95,45 @@ class ClpDataSource : public DataSource {
   ///
   /// @param columnType
   /// @param parentName The name of the parent field (used for nested fields).
+  /// @param fields Receives the flattened projected fields.
   void addFieldsRecursively(
       const TypePtr& columnType,
-      const std::string& parentName);
+      const std::string& parentName,
+      std::vector<search_lib::Field>& fields);
+
+  /// Builds the canonical cache layout on first use by an archive split.
+  void ensureCacheLayout();
 
   /// Destroys the split's cursor, which closes its archive, and finishes the
   /// split's metrics. Does nothing without an open split.
   void finishSplit();
 
-  /// Builds the projection signature stored in the cache key.
-  std::string cacheProjection() const;
+  RowVectorPtr inOutputOrder(RowVectorPtr rows) const;
 
   velox::memory::MemoryPool* pool_;
   RowTypePtr outputType_;
+  // Cache pages and the cursor use the same canonical top-level order.
+  // Reordering the returned children preserves the layout requested by
+  // Velox.
+  RowTypePtr scanType_;
   std::shared_ptr<search_lib::ClpScanStats> scanStats_;
   bool logSplitStats_{false};
   std::string scanLabel_;
   std::shared_ptr<ClpDecodeCache> decodeCache_;
 
   ClpConfig::StorageType storageType_;
+  std::vector<column_index_t> outputChannels_;
+  std::string cacheProjection_;
+  std::string legacyProjection_;
+  bool legacyHit_{false};
   std::set<std::string> columnUntypedNames_;
   uint64_t completedRows_{0};
 
+  std::vector<std::shared_ptr<const ClpColumnHandle>> sourceColumns_;
   std::vector<search_lib::Field> fields_;
+  std::vector<search_lib::Field> cacheFields_;
+  bool cacheLayoutReady_{false};
+  bool useCacheLayout_{false};
 
   std::unique_ptr<search_lib::BaseClpCursor> cursor_;
   std::shared_ptr<ClpS3AuthProviderBase> s3AuthProvider_;
@@ -130,6 +149,8 @@ class ClpDataSource : public DataSource {
   uint64_t refinedHits_{0};
   uint64_t cacheInserts_{0};
   uint64_t cacheAborts_{0};
+  /// Canonical layout metadata remembered for subset projections.
+  std::shared_ptr<const CacheCoverage> scanCoverage_;
   /// Set when the whole split was served from the cache.
   std::unique_ptr<CachedSplit> cachedSplit_;
   /// Captures this split while its cursor scans.

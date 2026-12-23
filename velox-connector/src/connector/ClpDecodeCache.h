@@ -25,6 +25,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <folly/container/EvictingCacheMap.h>
@@ -36,6 +37,13 @@
 #include "velox/vector/VectorStream.h"
 
 namespace facebook::velox::connector::clp {
+
+/// Canonical layout metadata remembered for a published archive entry. The
+/// pages themselves always come from a validated disk file.
+struct CacheCoverage {
+  RowTypePtr type;
+  std::vector<std::string> fields;
+};
 
 /// A single scan's reader over a verified disk entry. Only the current Presto
 /// page is materialized, even when the scan requests smaller batches.
@@ -50,9 +58,14 @@ class CachedSplit {
   bool covering() const {
     return covering_;
   }
-
   bool refined() const {
     return filter_.has_value();
+  }
+  void selectChannels(
+      RowTypePtr type,
+      std::vector<column_index_t> channels) {
+    readType_ = std::move(type);
+    channels_ = std::move(channels);
   }
 
   RowVectorPtr next(
@@ -68,6 +81,8 @@ class CachedSplit {
   bool covering_{false};
   std::optional<ClpCacheRowFilter> filter_;
   BufferInputStream input_;
+  RowTypePtr readType_;
+  std::vector<column_index_t> channels_;
   RowVectorPtr page_;
   vector_size_t pageOffset_{0};
 };
@@ -116,12 +131,16 @@ class ClpDecodeCache {
 
   std::unique_ptr<CachedSplit> find(
       const std::string& key,
-      const DecodeCacheKeyInput* archive);
+      const DecodeCacheKeyInput* archive,
+      const CacheCoverage* coverage,
+      const std::string& legacyKey,
+      bool& legacyHit);
   void rememberArchive(
       const DecodeCacheKeyInput& input,
       bool empty,
       std::optional<ArchiveTimeRange> range,
-      std::vector<CacheReplayColumn> columns = {});
+      std::vector<CacheReplayColumn> columns = {},
+      const CacheCoverage* coverage = nullptr);
   std::unique_ptr<CachedSplitBuilder> startCapture(std::string key);
 
   /// Apply the requested operations once for the worker's query context.
@@ -145,12 +164,15 @@ class ClpDecodeCache {
     std::string projection;
     bool empty;
     std::vector<CacheReplayColumn> columns;
+    std::optional<CacheCoverage> coverage;
   };
   struct ArchiveHints {
     std::optional<ArchiveTimeRange> range;
     std::vector<ArchiveEntry> entries;
   };
-  std::unique_ptr<CachedSplit> findCovering(const DecodeCacheKeyInput& input);
+  std::unique_ptr<CachedSplit> findCovering(
+      const DecodeCacheKeyInput& input,
+      const CacheCoverage& request);
   std::mutex hintsMutex_;
   folly::EvictingCacheMap<std::string, ArchiveHints> archiveHints_{512};
 

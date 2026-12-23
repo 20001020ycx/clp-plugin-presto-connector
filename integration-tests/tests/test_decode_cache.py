@@ -270,3 +270,79 @@ def test_refine_complete_pages_before_sort_and_limit(client: PrestoClient) -> No
     rows, stats = client.run_with_metrics(broad)
     assert rows == first
     assert cache_metric(stats, "hits") == 0
+
+
+@pytest.mark.archive
+@pytest.mark.parametrize(
+    ("table", "fields"),
+    [
+        ("http_logs", ["userId", "timestamp", "path"]),
+        ("nested_events", ["event", "timestamp"]),
+        ("http_logs", ["CLP_GET_STRING('userId')", "CLP_GET_STRING('path')"]),
+    ],
+)
+def test_exact_hit_with_reordered_columns(
+    client: PrestoClient, table: str, fields: list[str]
+) -> None:
+    """Reordered scans share a canonical layout and map rows back to the query."""
+    source = f" FROM clp.default.{table}"
+    query = "SELECT " + ", ".join(fields) + source
+    cold, stats = client.run_with_metrics(query, {"clp.decode_cache_clear": "true"})
+    assert cold
+    assert cache_metric(stats, "misses") == cache_metric(stats, "inserts") == 1
+
+    query = "SELECT " + ", ".join(fields[1:] + fields[:1]) + source
+    warm, stats = client.run_with_metrics(
+        query, {"preferred_output_batch_rows": "1", "max_output_batch_rows": "1"}
+    )
+    assert sorted(str(row) for row in warm) == sorted(
+        str(row[1:] + row[:1]) for row in cold
+    )
+    assert cache_metric(stats, "hits") == 1
+    assert cache_metric(stats, "misses") == cache_metric(stats, "coveringHits") == 0
+
+
+@pytest.mark.archive
+def test_covering_hit_maps_projection_subset(client: PrestoClient) -> None:
+    """A canonical entry serves any projection whose fields it already contains."""
+    source = " FROM clp.default.http_logs"
+    broad = "SELECT path, requestId, userId" + source
+    _, stats = client.run_with_metrics(broad, {"clp.decode_cache_clear": "true"})
+    assert cache_metric(stats, "misses") == cache_metric(stats, "inserts") == 1
+
+    narrow = "SELECT userId, path" + source
+    rows, stats = client.run_with_metrics(
+        narrow, {"preferred_output_batch_rows": "1", "max_output_batch_rows": "1"}
+    )
+    expected = client.run(narrow, {"clp.decode_cache_enabled": "false"})
+    assert sorted(str(row) for row in rows) == sorted(str(row) for row in expected)
+    assert cache_metric(stats, "hits") == cache_metric(stats, "coveringHits") == 1
+    assert cache_metric(stats, "misses") == cache_metric(stats, "refinedHits") == 0
+
+
+@pytest.mark.archive
+def test_covering_hit_filters_and_maps_projection_subset(client: PrestoClient) -> None:
+    """A narrower predicate filters selected cached columns in the stored layout."""
+    source = " FROM clp.default.http_logs WHERE "
+    broad = (
+        "SELECT path, requestId, userId"
+        + source
+        + "(method = 'GET' OR method = 'POST')"
+    )
+    _, stats = client.run_with_metrics(broad, {"clp.decode_cache_clear": "true"})
+    assert cache_metric(stats, "misses") == cache_metric(stats, "inserts") == 1
+
+    narrow = "SELECT userId, path" + source + "method = 'GET'"
+    rows, stats = client.run_with_metrics(
+        narrow, {"preferred_output_batch_rows": "1", "max_output_batch_rows": "1"}
+    )
+    expected = client.run(narrow, {"clp.decode_cache_enabled": "false"})
+    assert expected
+    assert sorted(str(row) for row in rows) == sorted(str(row) for row in expected)
+    assert (
+        cache_metric(stats, "hits")
+        == cache_metric(stats, "coveringHits")
+        == cache_metric(stats, "refinedHits")
+        == 1
+    )
+    assert cache_metric(stats, "misses") == cache_metric(stats, "inserts") == 0
