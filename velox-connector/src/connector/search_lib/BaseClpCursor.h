@@ -109,6 +109,11 @@ class BaseClpCursor {
   /// @return Count of rows matching the query.
   virtual size_t getNumFilteredRows() const = 0;
 
+  /// Whether the cursor exhausted or conclusively ruled out this split.
+  virtual bool finishedSplit() const {
+    return false;
+  }
+
   /// Creates a Vector of the specified type and size.
   ///
   /// This method recursively creates vectors for complex types like ROW. For

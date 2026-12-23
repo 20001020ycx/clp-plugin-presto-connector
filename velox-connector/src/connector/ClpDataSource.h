@@ -16,10 +16,14 @@
 
 #pragma once
 
+#include <cstdint>
+#include <memory>
+#include <optional>
 #include <set>
 #include <string>
 
 #include "velox/connectors/Connector.h"
+
 #include "connector/ClpConfig.h"
 #include "connector/search_lib/BaseClpCursor.h"
 #include "connector/search_lib/ClpScanStats.h"
@@ -31,6 +35,9 @@ class BaseColumnReader;
 namespace facebook::velox::connector::clp {
 
 class ClpS3AuthProviderBase;
+class ClpDecodeCache;
+class CachedSplit;
+class CachedSplitBuilder;
 
 class ClpDataSource : public DataSource {
  public:
@@ -39,6 +46,7 @@ class ClpDataSource : public DataSource {
   /// @param columnHandles
   /// @param pool
   /// @param clpConfig
+  /// @param decodeCache Optional decoded-row cache shared by the catalog.
   /// @param scanLabel Names the scan in the per-split log lines (see
   /// `ClpConfig::kLogSplitStats`).
   ClpDataSource(
@@ -47,6 +55,7 @@ class ClpDataSource : public DataSource {
       const connector::ColumnHandleMap& columnHandles,
       velox::memory::MemoryPool* pool,
       std::shared_ptr<const ClpConfig>& clpConfig,
+      std::shared_ptr<ClpDecodeCache> decodeCache = nullptr,
       std::string scanLabel = "");
 
   ~ClpDataSource() override;
@@ -55,6 +64,8 @@ class ClpDataSource : public DataSource {
 
   std::optional<RowVectorPtr> next(uint64_t size, velox::ContinueFuture& future)
       override;
+
+  void cancel() override;
 
   void addDynamicFilter(
       column_index_t outputChannel,
@@ -85,12 +96,20 @@ class ClpDataSource : public DataSource {
       const std::string& parentName);
 
   /// Destroys the split's cursor, which closes its archive, and finishes the
-  /// split's metrics. Does nothing without a cursor.
-  void closeCursor();
+  /// split's metrics. Does nothing without an open split.
+  void finishSplit();
 
-  ClpConfig::StorageType storageType_;
+  /// Builds the projection signature stored in the cache key.
+  std::string cacheProjection() const;
+
   velox::memory::MemoryPool* pool_;
   RowTypePtr outputType_;
+  std::shared_ptr<search_lib::ClpScanStats> scanStats_;
+  bool logSplitStats_{false};
+  std::string scanLabel_;
+  std::shared_ptr<ClpDecodeCache> decodeCache_;
+
+  ClpConfig::StorageType storageType_;
   std::set<std::string> columnUntypedNames_;
   uint64_t completedRows_{0};
 
@@ -99,9 +118,18 @@ class ClpDataSource : public DataSource {
   std::unique_ptr<search_lib::BaseClpCursor> cursor_;
   std::shared_ptr<ClpS3AuthProviderBase> s3AuthProvider_;
 
-  std::shared_ptr<search_lib::ClpScanStats> scanStats_;
-  bool logSplitStats_{false};
-  std::string scanLabel_;
+  /// Present after a cache miss until the first batch attempts capture.
+  std::string pendingCacheKey_;
+  /// This scan's cache traffic, reported through `getRuntimeStats`.
+  uint64_t cacheHits_{0};
+  uint64_t cacheMisses_{0};
+  uint64_t cacheInserts_{0};
+  uint64_t cacheAborts_{0};
+  /// Set when the whole split was served from the cache.
+  std::unique_ptr<CachedSplit> cachedSplit_;
+  /// Captures this split while its cursor scans.
+  std::unique_ptr<CachedSplitBuilder> cacheBuilder_;
+
   std::string splitPath_;
 };
 
