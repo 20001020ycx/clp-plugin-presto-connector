@@ -4,8 +4,6 @@ add_library(presto_clp_connector STATIC
         ClpConfig.cpp
         ClpConnector.cpp
         ClpDataSource.cpp
-        ClpDecodeCache.cpp
-        ClpDecodeCacheKey.cpp
         ClpTableHandle.cpp
 )
 

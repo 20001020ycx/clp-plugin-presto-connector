@@ -24,8 +24,6 @@
 #include "connector/ClpColumnHandle.h"
 #include "connector/ClpConnectorSplit.h"
 #include "connector/ClpDataSource.h"
-#include "connector/ClpDecodeCache.h"
-#include "connector/ClpDecodeCacheKey.h"
 #include "connector/ClpTableHandle.h"
 #include "connector/search_lib/ClpS3AuthProviderBase.h"
 #include "connector/search_lib/archive/ClpArchiveCursor.h"
@@ -73,14 +71,12 @@ ClpDataSource::ClpDataSource(
     const connector::ColumnHandleMap& columnHandles,
     velox::memory::MemoryPool* pool,
     std::shared_ptr<const ClpConfig>& clpConfig,
-    std::shared_ptr<ClpDecodeCache> decodeCache,
     std::string scanLabel)
     : pool_(pool),
       outputType_(outputType),
       scanStats_(std::make_shared<search_lib::ClpScanStats>()),
       logSplitStats_(clpConfig->logSplitStats()),
-      scanLabel_(std::move(scanLabel)),
-      decodeCache_(std::move(decodeCache)) {
+      scanLabel_(std::move(scanLabel)) {
   auto clpTableHandle =
       std::dynamic_pointer_cast<const ClpTableHandle>(tableHandle);
   storageType_ = clpConfig->storageType();
@@ -108,7 +104,7 @@ ClpDataSource::~ClpDataSource() {
   // A split that the scan abandoned, for example once the query had enough
   // rows. The TableScan took its last snapshot of the metrics before this, so
   // this close reaches only the per-split log.
-  finishSplit();
+  closeCursor();
 }
 
 uint64_t ClpDataSource::getCompletedBytes() {
@@ -126,32 +122,21 @@ ClpDataSource::getRuntimeStats() {
     runtimeMetric.max = metric.max;
     result.emplace(name, runtimeMetric);
   }
-  if (decodeCache_) {
-    result.emplace("clp.decodeCache.hits", RuntimeMetric(cacheHits_));
-    result.emplace("clp.decodeCache.misses", RuntimeMetric(cacheMisses_));
-    result.emplace("clp.decodeCache.inserts", RuntimeMetric(cacheInserts_));
-    result.emplace(
-        "clp.decodeCache.abortedCaptures", RuntimeMetric(cacheAborts_));
-  }
   return result;
 }
 
-void ClpDataSource::finishSplit() {
-  if (nullptr != cursor_) {
+void ClpDataSource::closeCursor() {
+  if (nullptr == cursor_) {
+    return;
+  }
+  {
     ScanPhaseTimer timer(scanStats_.get(), ScanPhase::kCloseArchive);
     cursor_.reset();
   }
-  cachedSplit_.reset();
-  if (false == scanStats_->splitOpen()) {
-    return;
-  }
   if (logSplitStats_) {
     LOG(INFO) << "CLP split stats {\"scan\":\"" << escapeJson(scanLabel_)
-              << "\",\"path\":\"" << escapeJson(splitPath_) << "\","
-              << (nullptr == splitCache_
-                      ? std::string{}
-                      : std::string("\"cache\":\"") + splitCache_ + "\",")
-              << "\"metrics\":" << scanStats_->describeSplit() << "}";
+              << "\",\"path\":\"" << escapeJson(splitPath_)
+              << "\",\"metrics\":" << scanStats_->describeSplit() << "}";
   }
   scanStats_->finishSplit();
 }
@@ -198,31 +183,16 @@ void ClpDataSource::addFieldsRecursively(
   }
 }
 
-std::string ClpDataSource::cacheProjection() const {
-  std::string projection;
-  for (const auto& field : fields_) {
-    appendDecodeCacheKeyValue(
-        projection, std::to_string(static_cast<int>(field.type)));
-    appendDecodeCacheKeyValue(projection, field.name);
-  }
-  appendDecodeCacheKeyValue(projection, outputType_->toString());
-  return projection;
-}
-
 void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
-  // The TableScan adds a split only after `next` has finished the previous one;
-  // this finishes one that was left open regardless.
-  finishSplit();
+  // The TableScan adds a split only after `next` has finished the previous one
+  // and closed its cursor; this closes one that was left open regardless.
+  closeCursor();
 
   auto clpSplit = std::dynamic_pointer_cast<ClpConnectorSplit>(split);
   scanStats_->beginSplit();
   // The split's path as the coordinator sent it, not the signed URL.
   splitPath_ = clpSplit->path_;
   ScanPhaseTimer timer(scanStats_.get(), ScanPhase::kAddSplit);
-
-  cacheAborts_ += static_cast<bool>(cacheBuilder_);
-  cacheBuilder_.reset();
-  pendingCacheKey_.clear();
 
   std::string splitPath = clpSplit->path_;
   clp_s::InputSource inputSource;
@@ -237,34 +207,6 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
     VELOX_UNREACHABLE();
   }
 
-  const std::string query = clpSplit->kqlQuery_ && !clpSplit->kqlQuery_->empty()
-      ? *clpSplit->kqlQuery_
-      : "*";
-  splitCache_ = nullptr;
-  if (decodeCache_ && clpSplit->cacheable) {
-    ScanPhaseTimer lookup(scanStats_.get(), ScanPhase::kCacheLookup);
-    const bool local = storageType_ == ClpConfig::StorageType::kFs;
-    auto identity = local ? decodeCacheFileIdentity(splitPath) : std::string{};
-    if (!local || !identity.empty()) {
-      pendingCacheKey_ = buildDecodeCacheKey({
-          .catalog = clpSplit->connectorId,
-          .splitKind = std::to_string(static_cast<int>(clpSplit->type_)),
-          .path = splitPath,
-          .fileIdentity = std::move(identity),
-          .query = query,
-          .projection = cacheProjection()});
-      cachedSplit_ = decodeCache_->find(pendingCacheKey_);
-      if (cachedSplit_) {
-        pendingCacheKey_.clear();
-        ++cacheHits_;
-        splitCache_ = "hit";
-        return;
-      }
-      ++cacheMisses_;
-      splitCache_ = "miss";
-    }
-  }
-
   if (ClpConnectorSplit::SplitType::kArchive == clpSplit->type_) {
     cursor_ = std::make_unique<search_lib::ClpArchiveCursor>(
         inputSource, splitPath, std::move(networkAuthOption), scanStats_);
@@ -276,7 +218,12 @@ void ClpDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
         "Unsupported split type: {}", static_cast<int>(clpSplit->type_));
   }
 
-  cursor_->executeQuery(query, fields_);
+  auto pushDownQuery = clpSplit->kqlQuery_;
+  if (pushDownQuery && !pushDownQuery->empty()) {
+    cursor_->executeQuery(*pushDownQuery, fields_);
+  } else {
+    cursor_->executeQuery("*", fields_);
+  }
 }
 
 std::optional<RowVectorPtr> ClpDataSource::next(
@@ -285,60 +232,19 @@ std::optional<RowVectorPtr> ClpDataSource::next(
   RowVectorPtr result;
   {
     ScanPhaseTimer timer(scanStats_.get(), ScanPhase::kNext);
-    if (cachedSplit_) {
-      ScanPhaseTimer replay(scanStats_.get(), ScanPhase::kCacheReplay);
-      result = cachedSplit_->next(pool_, outputType_, size);
-      if (result) {
-        completedRows_ += result->size();
-      }
-    } else {
-      // Capture starts lazily, when the split actually begins scanning, so
-      // that admission reflects the splits in flight rather than every split
-      // the operator created up front.
-      if (!pendingCacheKey_.empty()) {
-        ScanPhaseTimer capture(scanStats_.get(), ScanPhase::kCacheCapture);
-        cacheBuilder_ =
-            decodeCache_->startCapture(std::exchange(pendingCacheKey_, {}));
-      }
-
-      auto rowsScanned = cursor_->fetchNext(size);
-      auto rowsFiltered = cursor_->getNumFilteredRows();
-      if (rowsFiltered != 0) {
-        completedRows_ += rowsScanned;
-        result = std::dynamic_pointer_cast<RowVector>(
-            cursor_->createVector(pool_, outputType_, rowsFiltered));
-        if (cacheBuilder_) {
-          {
-            // The capture loads every column now; without it, the operators
-            // above would load them lazily (see `clpCacheMaterialize…`).
-            ScanPhaseTimer materialize(
-                scanStats_.get(), ScanPhase::kCacheMaterialize);
-            result->loadedVector();
-          }
-          ScanPhaseTimer capture(scanStats_.get(), ScanPhase::kCacheCapture);
-          if (!cacheBuilder_->append(result)) {
-            ++cacheAborts_;
-            cacheBuilder_.reset();
-          }
-        }
-      } else if (cacheBuilder_) {
-        // Publish while the cursor still exists: only it knows whether the
-        // whole split was read.
-        ScanPhaseTimer capture(scanStats_.get(), ScanPhase::kCacheCapture);
-        if (cursor_->finishedSplit()) {
-          cacheInserts_ += cacheBuilder_->publish();
-        } else {
-          ++cacheAborts_;
-        }
-        cacheBuilder_.reset();
-      }
+    auto rowsScanned = cursor_->fetchNext(size);
+    auto rowsFiltered = cursor_->getNumFilteredRows();
+    if (rowsFiltered != 0) {
+      completedRows_ += rowsScanned;
+      result = std::dynamic_pointer_cast<RowVector>(
+          cursor_->createVector(pool_, outputType_, rowsFiltered));
     }
   }
   if (nullptr == result) {
     // The split is finished. Closing its archive now, rather than when the
     // next split arrives, lets the TableScan's end-of-split snapshot of
     // `getRuntimeStats` include the close, the last split's too.
-    finishSplit();
+    closeCursor();
   }
   return result;
 }
