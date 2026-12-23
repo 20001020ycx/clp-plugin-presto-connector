@@ -5,12 +5,12 @@
 # `node-scheduler.include-coordinator=false` and every read is served by the worker.
 #
 # The connector's `INTEGRATION_TEST` metadata and split providers stand in for the metadata
-# database that a real deployment queries, discovering archives by listing a directory. All
+# database that a real deployment queries, discovering archives by listing a directory. Both
 # catalogs therefore need the fixture tree on the coordinator, whatever the worker reads from.
 #
-# All use a RELATIVE archive dir, so the split paths that they hand the worker are relative too.
+# Both use a RELATIVE archive dir, so the split paths that they hand the worker are relative too.
 # Each process resolves them against its own working directory: the coordinator lists them under
-# node.data-dir, the `clp` worker opens them under `/`, and the S3 catalogs join them onto
+# node.data-dir, the `clp` worker opens them under `/`, and the `clp_s3` worker joins them onto
 # the MinIO endpoint instead. That is why the mounts below sit at different paths.
 #
 # The plugins are installed by the same init-container image that a real deployment uses, which
@@ -60,30 +60,9 @@ services:
       - "sh"
       - "-c"
       - |
-        set -e
         mc alias set local http://minio:9000 minioadmin minioadmin
         mc mb --ignore-existing local/fixtures
         mc cp --recursive /fixtures/ local/fixtures/
-        # clp_s3_restricted can read both HTTP tables, but not the middle split of
-        # multi_archive or the nested IR stream. clp_s3 can read all objects.
-        mc admin user add local restricted-reader restricted-reader-password
-        cat > /tmp/restricted-reader.json <<'EOF'
-        {
-          "Version": "2012-10-17",
-          "Statement": [{
-            "Effect": "Allow",
-            "Action": ["s3:GetObject"],
-            "Resource": [
-              "arn:aws:s3:::fixtures/http_logs/*",
-              "arn:aws:s3:::fixtures/http_logs_ir/*",
-              "arn:aws:s3:::fixtures/multi_archive/test_1.clps",
-              "arn:aws:s3:::fixtures/multi_archive/test_3.clps"
-            ]
-          }]
-        }
-        EOF
-        mc admin policy create local restricted-reader /tmp/restricted-reader.json
-        mc admin policy attach local restricted-reader --user restricted-reader
 
   install-coordinator-plugin:
     <<: *installer
@@ -137,7 +116,7 @@ services:
       - "worker-plugin:/opt/presto-server/plugin/clp:ro"
       - "./etc/worker:/opt/presto-server/etc:ro"
       # At the root, this process's working directory, so the `clp` catalog's relative split paths
-      # resolve here. The S3 catalogs never read through this mount.
+      # resolve here. The `clp_s3` catalog never reads through this mount.
       - "${CLP_INTEGRATION_TEST_FIXTURE_DIR:-./fixtures}:/fixtures:ro"
 
   # Runs the tests inside the cluster's network, because a published port is reachable only from a

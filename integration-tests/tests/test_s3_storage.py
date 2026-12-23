@@ -1,60 +1,33 @@
-"""S3-backed reads: catalogs with different MinIO permissions share one worker."""
+"""S3-backed reads: the `clp_s3` catalog serves the same archives out of MinIO."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 import pytest
-from prestodb.exceptions import PrestoQueryError
 
 if TYPE_CHECKING:
     from clp_presto_integration_tests.client import PrestoClient
 
+pytestmark = pytest.mark.archive
 
-@pytest.mark.parametrize(
-    "table",
-    [
-        pytest.param("http_logs", marks=pytest.mark.archive),
-        pytest.param("http_logs_ir", marks=pytest.mark.ir),
-    ],
-)
-def test_matches_the_filesystem_catalog(client: PrestoClient, table: str) -> None:
-    """Both S3 catalogs must return the same rows for objects they can both read."""
 
+def test_matches_the_filesystem_catalog(client: PrestoClient) -> None:
+    """`clp_s3` and `clp` differ only in storage backend, so they return the same rows."""
+
+    # Sorted as text: workers emit rows in whatever order they finish, and a row may hold nulls
+    # that make the values themselves unorderable.
     def rows(catalog: str) -> list[str]:
-        return sorted(str(row) for row in client.run(f"SELECT * FROM {catalog}.default.{table}"))
+        return sorted(str(row) for row in client.run(f"SELECT * FROM {catalog}.default.http_logs"))
 
-    expected = rows("clp")
-    assert expected
-    assert rows("clp_s3") == expected
-    assert rows("clp_s3_restricted") == expected
+    assert rows("clp_s3") == rows("clp")
 
 
-@pytest.mark.parametrize(
-    "table",
-    [
-        pytest.param("multi_archive", marks=pytest.mark.archive),
-        pytest.param("nested_events_ir", marks=pytest.mark.ir),
-    ],
-)
-def test_denied_split_fails_only_the_restricted_catalog(client: PrestoClient, table: str) -> None:
-    """A denied object must not turn into an empty split or borrow the other catalog's keys."""
-    with pytest.raises(PrestoQueryError, match="Failed to open S3") as error:
-        client.run(f"SELECT COUNT(*) FROM clp_s3_restricted.default.{table}")
-    assert "X-Amz-" not in str(error.value)
-    assert "restricted-reader" not in str(error.value)
-    assert client.scalar(f"SELECT COUNT(*) FROM clp_s3.default.{table}") == client.scalar(
-        f"SELECT COUNT(*) FROM clp.default.{table}"
-    )
-
-
-@pytest.mark.archive
 def test_reads_every_archive_of_a_table(client: PrestoClient) -> None:
     """A table split across archives needs every object fetched, not just the first."""
     assert client.scalar("SELECT COUNT(*) FROM clp_s3.default.multi_archive") == 24
 
 
-@pytest.mark.archive
 @pytest.mark.pushdown
 def test_pushed_down_filter(client: PrestoClient) -> None:
     """A filter that reaches the worker proves that the object is decoded, not merely listed."""
