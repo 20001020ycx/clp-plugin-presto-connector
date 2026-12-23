@@ -20,6 +20,8 @@ enable_testing()
 include(GoogleTest)
 
 add_executable(clp-plugin-velox-connector-unit-tests
+    ClpDecodeCacheKeyTest.cpp
+    ../src/connector/ClpDecodeCacheKey.cpp
     ClpS3UrlTest.cpp
     ClpScanStatsTest.cpp
     ClpTimestampPrecisionTest.cpp
