@@ -75,23 +75,18 @@ tasks:
           RUFF_CHECK_FLAGS: "--fix"
           RUFF_FORMAT_FLAGS: ""
 
-  # The only Python in the repository is the integration-tests project, which pins its own
-  # toolchain in `uv.lock` and carries the `ruff` and `mypy` configuration that they read. These
-  # tasks therefore run through `uv` there, rather than installing linters into the shared venv.
+  # Use the integration tests' pinned tools and lint rules for both test suites.
   py:
     internal: true
+    dir: "{{.ROOT_DIR}}/integration-tests"
     vars:
-      UV_PYTHON_PROJECTS:
-        - "{{.ROOT_DIR}}/integration-tests"
+      PYTHON_SOURCES: ". ../velox-connector/tests"
     requires:
       vars: ["RUFF_CHECK_FLAGS", "RUFF_FORMAT_FLAGS"]
     cmds:
-      - for:
-          var: "UV_PYTHON_PROJECTS"
-        cmd: |-
-          uv run --directory "{{.ITEM}}" ruff check {{.RUFF_CHECK_FLAGS}} .
-          uv run --directory "{{.ITEM}}" ruff format {{.RUFF_FORMAT_FLAGS}} .
-          uv run --directory "{{.ITEM}}" mypy .
+      - "uv run ruff check --config pyproject.toml {{.RUFF_CHECK_FLAGS}} {{.PYTHON_SOURCES}}"
+      - "uv run ruff format --config pyproject.toml {{.RUFF_FORMAT_FLAGS}} {{.PYTHON_SOURCES}}"
+      - "uv run mypy {{.PYTHON_SOURCES}}"
 
   yaml:
     aliases:

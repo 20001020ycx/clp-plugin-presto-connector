@@ -7,6 +7,7 @@ vars:
   G_DEPS_CPP_CMAKE_SETTINGS_DIR: "{{.G_DEPS_CPP_DIR}}/cmake-settings"
 
   # Library names (must match CMake package names for settings files)
+  G_AWS_SDK_LIB_NAME: "AWSSDK"
   G_BOOST_LIB_NAME: "Boost"
   G_DOUBLE_CONVERSION_LIB_NAME: "double-conversion"
   G_FAST_FLOAT_LIB_NAME: "FastFloat"
@@ -43,6 +44,7 @@ tasks:
     deps:
       - "absl"
       - "antlr-runtime"
+      - "aws-sdk-cpp"
       - "boost"
       - "date"
       - "double-conversion"
@@ -127,6 +129,69 @@ tasks:
           CMAKE_PACKAGE_NAME: "antlr4-runtime"
           CMAKE_SETTINGS_DIR: "{{.G_DEPS_CPP_CMAKE_SETTINGS_DIR}}"
           INSTALL_PREFIX: "{{.G_DEPS_CPP_DIR}}/antlr4-runtime-install"
+
+  aws-sdk-cpp:
+    internal: true
+    vars:
+      # Commit that `VERSION` tags. GitHub's source archives omit the SDK's AWS Common Runtime
+      # submodules, so the source is cloned and then checked against this commit.
+      COMMIT: "5ca639b2aafd08a0156c8354628281c1ddb49400"
+      VERSION: "1.11.916"
+
+      BUILD_DIR: "{{.G_DEPS_CPP_DIR}}/{{.G_AWS_SDK_LIB_NAME}}-build"
+      INSTALL_PREFIX: "{{.G_DEPS_CPP_DIR}}/{{.G_AWS_SDK_LIB_NAME}}-install"
+      SOURCE_DIR: "{{.G_DEPS_CPP_DIR}}/{{.G_AWS_SDK_LIB_NAME}}-src"
+
+      # Local installs are keyed by source commit. Remove AWSSDK-install before rebuilding with
+      # different SDK options or a different toolchain.
+      INSTALLED_COMMIT_FILE: "{{.INSTALL_PREFIX}}/.installed-commit"
+    run: "once"
+    cmds:
+      - |-
+        if [[ "$(cat '{{.INSTALLED_COMMIT_FILE}}' 2>/dev/null)" != "{{.COMMIT}}" ]]; then
+          rm -rf '{{.SOURCE_DIR}}' '{{.BUILD_DIR}}' '{{.INSTALL_PREFIX}}'
+          git clone \
+            --branch '{{.VERSION}}' \
+            --depth 1 \
+            --quiet \
+            --recurse-submodules \
+            --shallow-submodules \
+            https://github.com/aws/aws-sdk-cpp.git \
+            '{{.SOURCE_DIR}}'
+          if [[ "$(git -C '{{.SOURCE_DIR}}' rev-parse HEAD)" != "{{.COMMIT}}" ]]; then
+            echo >&2 "ERROR: aws-sdk-cpp tag {{.VERSION}} doesn't point to commit {{.COMMIT}}."
+            exit 1
+          fi
+
+          # `USE_OPENSSL=ON` makes the AWS Common Runtime use the system's libcrypto (which CLP
+          # already links) instead of building AWS-LC.
+          cmake \
+            -S '{{.SOURCE_DIR}}' \
+            -B '{{.BUILD_DIR}}' \
+            -DAUTORUN_UNIT_TESTS=OFF \
+            -DAWS_SDK_WARNINGS_ARE_ERRORS=OFF \
+            -DBUILD_ONLY=core \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_MESSAGE=LAZY \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DENABLE_TESTING=OFF \
+            -DENABLE_ZLIB_REQUEST_COMPRESSION=OFF \
+            -DMINIMIZE_SIZE=ON \
+            -DUSE_OPENSSL=ON
+          cmake --build '{{.BUILD_DIR}}' --parallel "${TASK_EXTERNAL_TOOL_CONCURRENCY:-$(nproc)}"
+          cmake --install '{{.BUILD_DIR}}' --prefix '{{.INSTALL_PREFIX}}'
+          echo '{{.COMMIT}}' > '{{.INSTALLED_COMMIT_FILE}}'
+
+          # The source tree is ~2 GiB, so don't keep it (or the build tree) once installed.
+          rm -rf '{{.SOURCE_DIR}}' '{{.BUILD_DIR}}'
+        fi
+      - >-
+        echo "set({{.G_AWS_SDK_LIB_NAME}}_ROOT
+          \"{{.INSTALL_PREFIX}}\"
+          CACHE PATH
+          \"Package root for {{.G_AWS_SDK_LIB_NAME}}.\"
+        )" > "{{.G_DEPS_CPP_CMAKE_SETTINGS_DIR}}/{{.G_AWS_SDK_LIB_NAME}}.cmake"
 
   boost:
     internal: true

@@ -88,6 +88,21 @@ FetchContent_Declare(clp
 FetchContent_MakeAvailable(clp)
 
 # ==============================================================================
+# AWS SDK for C++
+# ==============================================================================
+
+# The SDK's package configuration finds the AWS Common Runtime libraries through
+# `CMAKE_PREFIX_PATH`.
+list(APPEND CMAKE_PREFIX_PATH "${AWSSDK_ROOT}")
+find_package(AWSSDK REQUIRED COMPONENTS core)
+
+# Enable CTest before adding src so it regenerates test listings in all subdirectories.
+option(CLP_PLUGIN_BUILD_TESTING "Build tests that require the plugin's installed dependencies." OFF)
+if(CLP_PLUGIN_BUILD_TESTING)
+    enable_testing()
+endif()
+
+# ==============================================================================
 # Plugin target
 # ==============================================================================
 
@@ -147,3 +162,7 @@ target_link_options(clp-plugin-velox-connector
         PRIVATE
         -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/plugin.map
 )
+
+if(CLP_PLUGIN_BUILD_TESTING)
+    add_subdirectory(tests/s3)
+endif()
