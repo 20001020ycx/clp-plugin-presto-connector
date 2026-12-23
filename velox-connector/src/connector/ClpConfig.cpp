@@ -37,7 +37,20 @@ s3::CredentialsProvider makeCredentialsProvider(config::ConfigBase const& config
     auto const provider = boost::algorithm::to_upper_copy(
             config.get<std::string>(ClpConfig::kAuthProvider, "")
     );
-    VELOX_USER_CHECK(provider == "CLP_PACKAGE", "clp.s3-auth-provider must be clp_package.");
+    if (provider == "DEFAULT") {
+        for (auto const* key : {kAccessKeyId, kSecretAccessKey, kSessionToken}) {
+            VELOX_USER_CHECK(
+                    !config.valueExists(key),
+                    "{} cannot be set with clp.s3-auth-provider=default.",
+                    key
+            );
+        }
+        return s3::makeDefaultCredentialsProvider();
+    }
+    VELOX_USER_CHECK(
+            provider == "CLP_PACKAGE",
+            "clp.s3-auth-provider must be clp_package or default."
+    );
     s3::Credentials credentials{
             .accessKeyId = config.get<std::string>(kAccessKeyId, ""),
             .secretAccessKey = config.get<std::string>(kSecretAccessKey, ""),

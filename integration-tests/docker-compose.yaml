@@ -84,6 +84,24 @@ services:
         EOF
         mc admin policy create local restricted-reader /tmp/restricted-reader.json
         mc admin policy attach local restricted-reader --user restricted-reader
+        # Only the SDK identity can read nested_events_ir but not multi_archive.
+        mc admin user add local sdk-reader sdk-reader-password
+        cat > /tmp/sdk-reader.json <<'EOF'
+        {
+          "Version": "2012-10-17",
+          "Statement": [{
+            "Effect": "Allow",
+            "Action": ["s3:GetObject"],
+            "Resource": [
+              "arn:aws:s3:::fixtures/http_logs/*",
+              "arn:aws:s3:::fixtures/http_logs_ir/*",
+              "arn:aws:s3:::fixtures/nested_events_ir/*"
+            ]
+          }]
+        }
+        EOF
+        mc admin policy create local sdk-reader /tmp/sdk-reader.json
+        mc admin policy attach local sdk-reader --user sdk-reader
 
   install-coordinator-plugin:
     <<: *installer
@@ -122,6 +140,10 @@ services:
       start_period: "20s"
 
   worker:
+    environment:
+      AWS_ACCESS_KEY_ID: "sdk-reader"
+      AWS_SECRET_ACCESS_KEY: "sdk-reader-password"
+      AWS_EC2_METADATA_DISABLED: "true"
     image: "prestodb/presto-native:${PRESTO_VERSION:-0.299}"
     # No LD_LIBRARY_PATH needed: packaging patchelfs the `.so` with RUNPATH `$$ORIGIN/lib`, so the
     # bundled runtime libraries resolve relative to the plugin itself. The plugin scan is

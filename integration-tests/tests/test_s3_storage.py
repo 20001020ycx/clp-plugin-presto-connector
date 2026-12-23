@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     ],
 )
 def test_matches_the_filesystem_catalog(client: PrestoClient, table: str) -> None:
-    """Both S3 catalogs must return the same rows for objects they can both read."""
+    """All S3 catalogs must return the same rows for objects they can all read."""
 
     def rows(catalog: str) -> list[str]:
         return sorted(str(row) for row in client.run(f"SELECT * FROM {catalog}.default.{table}"))
@@ -28,6 +28,19 @@ def test_matches_the_filesystem_catalog(client: PrestoClient, table: str) -> Non
     assert expected
     assert rows("clp_s3") == expected
     assert rows("clp_s3_restricted") == expected
+    assert rows("clp_s3_default") == expected
+
+
+@pytest.mark.archive
+@pytest.mark.ir
+def test_default_uses_the_worker_credentials(client: PrestoClient) -> None:
+    """Only the worker's identity can read the IR stream but not the archive table."""
+    expected = client.scalar("SELECT COUNT(*) FROM clp.default.nested_events_ir")
+    assert client.scalar("SELECT COUNT(*) FROM clp_s3_default.default.nested_events_ir") == expected
+    with pytest.raises(PrestoQueryError, match="Failed to open S3") as error:
+        client.run("SELECT COUNT(*) FROM clp_s3_default.default.multi_archive")
+    assert "X-Amz-" not in str(error.value)
+    assert "sdk-reader" not in str(error.value)
 
 
 @pytest.mark.parametrize(
