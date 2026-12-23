@@ -46,6 +46,7 @@ extend = "../tools/yscope-dev-utils/exports/lint-configs/python/ruff.toml"
 extend-ignore = ["CPY001"]
 
 [tool.ruff.lint.per-file-ignores]
+"../velox-connector/tests/**" = ["INP001"]  # CTest runs standalone scripts, not a Python package.
 "src/clp_presto_integration_tests/cluster.py" = [
     "S607",  # `docker` and `bash` are resolved from PATH deliberately
 ]
