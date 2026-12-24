@@ -19,11 +19,13 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "clp_s/InputConfig.hpp"
 
 #include "connector/ClpConnectorSplit.h"
+#include "connector/s3/ReaderFactory.h"
 
 namespace clp_s {
 class BaseColumnReader;
@@ -67,9 +69,12 @@ struct Field {
 /// while supporting projection and batch-oriented retrieval of filtered rows.
 class BaseClpCursor {
 public:
-    explicit BaseClpCursor(clp_s::InputSource inputSource, std::string_view splitPath)
+    explicit BaseClpCursor(
+            std::shared_ptr<s3::ReaderFactory const> s3ReaderFactory,
+            std::string_view splitPath
+    )
             : errorCode_(ErrorCode::QueryNotInitialized),
-              inputSource_(inputSource),
+              s3ReaderFactory_(std::move(s3ReaderFactory)),
               splitPath_(std::string(splitPath)) {}
 
     virtual ~BaseClpCursor() = default;
@@ -118,7 +123,7 @@ protected:
     bool currentSplitLoaded_{false};
     ErrorCode errorCode_;
     std::shared_ptr<clp_s::search::ast::Expression> expr_;
-    clp_s::InputSource inputSource_;
+    std::shared_ptr<s3::ReaderFactory const> s3ReaderFactory_;
     std::vector<Field> outputColumns_;
     std::string query_;
     std::string splitPath_;

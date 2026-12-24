@@ -3,8 +3,6 @@ add_subdirectory(ir)
 
 add_library(clp_connector_search STATIC
         BaseClpCursor.cpp
-        ClpS3AuthProviderBase.cpp
-        ClpPackageS3AuthProvider.cpp
 )
 
 target_include_directories(clp_connector_search

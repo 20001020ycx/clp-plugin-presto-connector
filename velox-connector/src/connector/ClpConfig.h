@@ -23,19 +23,12 @@ class ConfigBase;
 }  // namespace facebook::velox::config
 
 namespace facebook::velox::connector::clp {
-class ClpS3AuthProviderBase;
+namespace s3 {
+struct ReaderFactory;
+}  // namespace s3
 
 class ClpConfig {
 public:
-    enum class S3AuthProvider {
-        kClpPackage,
-    };
-
-    enum class StorageType {
-        kFs,
-        kS3,
-    };
-
     static constexpr char const* kAuthProvider = "clp.s3-auth-provider";
     static constexpr char const* kStorageType = "clp.storage-type";
 
@@ -45,12 +38,11 @@ public:
         return config_;
     }
 
-    StorageType storageType() const;
-    std::shared_ptr<ClpS3AuthProviderBase> s3AuthProvider() const;
+    /// Null for filesystem catalogs.
+    std::shared_ptr<s3::ReaderFactory const> s3ReaderFactory() const { return s3ReaderFactory_; }
 
 private:
     std::shared_ptr<config::ConfigBase const> config_;
-    std::shared_ptr<ClpS3AuthProviderBase> s3AuthProvider_;
-    StorageType storageType_;
+    std::shared_ptr<s3::ReaderFactory const> s3ReaderFactory_;
 };
 }  // namespace facebook::velox::connector::clp

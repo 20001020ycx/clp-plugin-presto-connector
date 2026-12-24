@@ -19,18 +19,7 @@
 #include <string>
 #include <string_view>
 
-namespace facebook::velox::connector::clp::search_lib {
-/// Drops one trailing '/' so that an endpoint joins onto a path cleanly.
-///
-/// @param endPoint
-/// @return The endpoint without a trailing '/'.
-inline std::string normalizeS3EndPoint(std::string_view endPoint) {
-    if (false == endPoint.empty() && '/' == endPoint.back()) {
-        endPoint.remove_suffix(1);
-    }
-    return std::string{endPoint};
-}
-
+namespace facebook::velox::connector::clp::s3 {
 /// Joins an endpoint, a bucket, and a split path into an S3 URL.
 ///
 /// @param endPoint
@@ -40,7 +29,10 @@ inline std::string normalizeS3EndPoint(std::string_view endPoint) {
 /// @return The constructed S3 URL.
 inline std::string
 constructS3Url(std::string_view endPoint, std::string_view bucket, std::string_view splitPath) {
-    std::string url{normalizeS3EndPoint(endPoint)};
+    while (!endPoint.empty() && endPoint.back() == '/') {
+        endPoint.remove_suffix(1);
+    }
+    std::string url{endPoint};
     if (false == bucket.empty()) {
         url += '/';
         url += bucket;
@@ -49,4 +41,4 @@ constructS3Url(std::string_view endPoint, std::string_view bucket, std::string_v
     url += splitPath;
     return url;
 }
-}  // namespace facebook::velox::connector::clp::search_lib
+}  // namespace facebook::velox::connector::clp::s3
