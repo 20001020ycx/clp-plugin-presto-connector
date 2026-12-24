@@ -208,7 +208,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
      * </ul>
      * <p>
      * </p>
-     * Example: <code>col1 BETWEEN 0 AND 5</code> → <code>col1 >= 0 AND col1 <= 5</code>
+     * Example: <code>col1 BETWEEN 0 AND 5</code> → <code>(col1 >= 0 AND col1 <= 5)</code>
      *
      * @param node the <code>BETWEEN</code> call expression
      * @return a ClpExpression containing either the equivalent KQL query, or the original
@@ -246,7 +246,7 @@ public class ClpFilterToKqlConverter implements RowExpressionVisitor<ClpExpressi
         String lowerBound = getLiteralString((ConstantExpression)second);
         String upperBound = getLiteralString((ConstantExpression)third);
         String kql = String.format(
-                "%s >= %s AND %s <= %s",
+                "(%s >= %s AND %s <= %s)",
                 variable,
                 formatLiteral(second.getType(), lowerBound),
                 variable,
