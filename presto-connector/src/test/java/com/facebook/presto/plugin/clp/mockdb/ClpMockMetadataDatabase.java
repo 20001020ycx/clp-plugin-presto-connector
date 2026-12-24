@@ -13,6 +13,7 @@ package com.facebook.presto.plugin.clp.mockdb;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import java.nio.ByteBuffer;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -66,6 +67,20 @@ public final class ClpMockMetadataDatabase implements AutoCloseable {
                         + " SELECT id, ?, ? FROM test_datasets WHERE name = ?",
                 name.getBytes(UTF_8),
                 type.getType(),
+                dataset
+        );
+    }
+
+    public void addArchive(String dataset, UUID uuid, long begin, long end) {
+        byte[] bytes = ByteBuffer.allocate(16).putLong(uuid.getMostSignificantBits()).putLong(
+                uuid.getLeastSignificantBits()
+        ).array();
+        execute(
+                "INSERT INTO test_archives (dataset_id, uuid, begin_timestamp_millisecs, end_timestamp_millisecs)"
+                        + " SELECT id, ?, ?, ? FROM test_datasets WHERE name = ?",
+                bytes,
+                begin,
+                end,
                 dataset
         );
     }
