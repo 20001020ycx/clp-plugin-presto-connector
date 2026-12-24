@@ -20,6 +20,8 @@
 
 #include "clp/aws/AwsAuthenticationSigner.hpp"
 #include "clp/NetworkReader.hpp"
+#include "clp/TraceableException.hpp"
+#include <glog/logging.h>
 
 #include "connector/s3/ClpS3Url.h"
 
@@ -33,7 +35,9 @@ std::shared_ptr<::clp::ReaderInterface> ReaderFactory::open(std::string_view spl
     if (!credentials.sessionToken.empty()) {
         token = std::move(credentials.sessionToken);
     }
+    // Log error codes, not exception messages that may contain request URLs.
     std::string signedUrl;
+    ::clp::ErrorCode signingResult;
     try {
         ::clp::aws::AwsAuthenticationSigner signer{
                 std::move(credentials.accessKeyId),
@@ -41,12 +45,25 @@ std::shared_ptr<::clp::ReaderInterface> ReaderFactory::open(std::string_view spl
                 std::move(token)
         };
         ::clp::aws::S3Url object{constructS3Url(endPoint, bucket, splitPath)};
-        if (::clp::ErrorCode_Success == signer.generate_presigned_url(object, signedUrl)) {
-            return std::make_shared<::clp::NetworkReader>(signedUrl);
-        }
+        signingResult = signer.generate_presigned_url(object, signedUrl);
+    } catch (::clp::aws::S3Url::OperationFailed const& e) {
+        VLOG(2) << "Invalid S3 URL. CLP error code: " << e.get_error_code();
+        throw std::runtime_error("Invalid S3 URL.");
     } catch (std::exception const&) {
-        // URL parsing and transport diagnostics can include request parameters.
+        throw std::runtime_error("Failed to sign the S3 request.");
     }
-    throw std::runtime_error("Failed to sign or open the S3 request.");
+    if (::clp::ErrorCode_Success != signingResult) {
+        VLOG(2) << "Failed to sign the S3 request. CLP error code: " << signingResult;
+        throw std::runtime_error("Failed to sign the S3 request.");
+    }
+
+    try {
+        return std::make_shared<::clp::NetworkReader>(signedUrl);
+    } catch (::clp::TraceableException const& e) {
+        VLOG(2) << "Failed to create the S3 network reader. CLP error code: " << e.get_error_code();
+    } catch (std::exception const&) {
+        // Do not expose transport diagnostics.
+    }
+    throw std::runtime_error("Failed to create the S3 network reader.");
 }
 }  // namespace facebook::velox::connector::clp::s3
