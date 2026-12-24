@@ -29,8 +29,9 @@ Today that leaves the standard library, but the rule is about Velox rather than 
 in general: another dependency is fine as long as this project can build it on its own, which for
 now means fetching it here the way that gtest is fetched.
 
-Keep the pure logic in such a header and let the Velox-facing caller wrap it: `ClpS3Url.h` holds
-URL construction while `ClpPackageS3AuthProvider` keeps the `VELOX_CHECK` and the config reads.
+Keep pure logic in a header like `ClpS3Url.h` so we can test URL construction without Velox.
+`ClpConfig` reads and validates the catalog settings, and `s3::ReaderFactory` uses the URL helper
+when opening an S3 object.
 
 There is nothing to remember, because the build enforces it: reaching for a Velox header from here
 fails to compile, since this project does not add Velox to the include path.

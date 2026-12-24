@@ -28,6 +28,7 @@
 #include "clp_s/search/EvaluateTimestampIndex.hpp"
 #include "clp_s/search/Projection.hpp"
 #include "clp_s/SingleFileArchiveDefs.hpp"
+#include "clp_s/TraceableException.hpp"
 #include <glog/logging.h>
 
 #include "connector/ClpColumnHandle.h"
@@ -151,6 +152,9 @@ ErrorCode ClpArchiveCursor::loadSplit() {
                     archiveId,
                     ArchiveReader::Options{}
             );
+        } catch (clp_s::TraceableException const& e) {
+            VLOG(2) << "Failed to open S3 archive. CLP error code: " << e.get_error_code();
+            VELOX_FAIL("Failed to open S3 archive.");
         } catch (std::exception const&) {
             VELOX_FAIL("Failed to open S3 archive.");
         }
