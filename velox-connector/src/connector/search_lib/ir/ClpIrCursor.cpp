@@ -115,7 +115,11 @@ ErrorCode ClpIrCursor::loadSplit() {
             std::move(queryHandler)
     );
     if (deserializerResult.has_error()) {
-        VELOX_CHECK(!s3ReaderFactory_, "Failed to open S3 IR stream.");
+        if (s3ReaderFactory_) {
+            auto error = deserializerResult.error();
+            VLOG(2) << "Failed to create deserializer for S3 IR stream: " << error.message();
+            VELOX_FAIL("Failed to open S3 IR stream.");
+        }
         auto error = deserializerResult.error();
         VLOG(2) << "Failed to create deserializer for deserialization, error: " << error.message();
         return ErrorCode::InternalError;
